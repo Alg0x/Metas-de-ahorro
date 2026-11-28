@@ -26,3 +26,6 @@ npm run build:pages  # Build PWA para GitHub Pages (base '/Metas-de-ahorro/')
 
 ## Documentación técnica
 Consulta la especificación de arquitectura y modelo de datos en [`docs/specs/design-doc.md`](docs/specs/design-doc.md).
+
+## Licencia
+Este proyecto se distribuye bajo la licencia **GNU General Public License v3.0 (GPLv3)** — consulta [`LICENSE`](LICENSE) para ver los términos completos. Cualquier modificación o trabajo derivado que se distribuya debe mantenerse abierto bajo la misma licencia.
