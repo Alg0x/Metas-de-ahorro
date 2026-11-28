@@ -1,0 +1,49 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig(({ mode }) => {
+  const base = mode === 'gh-pages' ? '/Metas-de-ahorro/' : '/';
+
+  return {
+    base,
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        manifest: {
+          name: 'Mis Metas — Ahorro Personal',
+          short_name: 'Mis Metas',
+          description: 'Micro app local para registrar metas de ahorro, abonos y retiros.',
+          theme_color: '#0b1120',
+          background_color: '#0b1120',
+          display: 'standalone',
+          orientation: 'portrait',
+          lang: 'es',
+          start_url: base,
+          scope: base,
+          icons: [
+            {
+              src: 'pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+            },
+            {
+              src: 'pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any maskable',
+            },
+          ],
+        },
+      }),
+    ],
+    server: {
+      host: true,
+      port: 5173,
+    },
+  };
+});
