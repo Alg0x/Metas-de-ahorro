@@ -146,7 +146,7 @@ export function App() {
         showNewButton={!selectedGoal}
       />
 
-      <main className="mx-auto max-w-3xl px-4 pb-24 pt-5 sm:px-6">
+      <main className="mx-auto max-w-2xl px-3.5 pb-20 pt-3.5 sm:px-5">
         {selectedGoal ? (
           <GoalDetailView
             goal={selectedGoal}
@@ -192,7 +192,7 @@ export function App() {
             </button>
           </section>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-3.5">
             <DashboardSummary totals={totals} />
 
             <div className="flex items-center justify-between gap-2">
@@ -245,7 +245,7 @@ export function App() {
                 {activeTab === 'archived' && 'No tienes metas archivadas.'}
               </div>
             ) : (
-              <div className="grid gap-3.5">
+              <div className="grid gap-2.5">
                 {filteredGoals.map((goal) => (
                   <GoalCard
                     key={goal.id}

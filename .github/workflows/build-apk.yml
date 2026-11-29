@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -31,6 +31,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run unit tests
+        run: npm test
+
+      - name: Typecheck
+        run: npm run typecheck
+
       - name: Build web bundle
         run: npm run build
 
@@ -42,9 +48,20 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Mis-Metas.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Mis-Metas-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Mis-Metas.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Mis Metas — Android APK
+          body: |
+            Descarga directa de **Mis Metas** (`Mis-Metas.apk`) lista para instalar en Android.
+          files: Mis-Metas.apk
+          make_latest: true

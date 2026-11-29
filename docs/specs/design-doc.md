@@ -8,10 +8,10 @@ status: approved-mvp
 # EGM Spec: Mis Metas — Micro App PWA de Metas de Ahorro
 
 ## 1. Contexto y Objetivo
-Micro aplicación web progresiva (PWA) **local-first**, diseñada para uso diario en teléfono Android (Pixel 8a) y escritorio Linux (ThinkPad), orientada a registrar metas de ahorro personales en **RD$ (DOP)** y **US$ (USD)** con fricción mínima.
+Aplicación Android nativa empaquetada como **APK** mediante **Capacitor** (`com.alg0x.mismetas`), **100% local-first y offline**, orientada a registrar metas de ahorro personales en **RD$ (DOP)** y **US$ (USD)** con interfaz compacta y fricción mínima.
 
 - **Regla de usabilidad principal:** Crear una meta o registrar un abono/retiro toma pocos toques y menos de 5 segundos.
-- **Anti-sobreingeniería:** Sin cuentas de usuario, sin servidores requeridos en Fase 1 y sin sincronización bancaria externa.
+- **Anti-sobreingeniería:** Sin cuentas de usuario, sin servidores requeridos en Fase 1 y sin depender del navegador para usarse en el teléfono.
 
 ## 2. Alcance: MVP (Fase 1) vs. Fase 2
 
@@ -20,7 +20,7 @@ Micro aplicación web progresiva (PWA) **local-first**, diseñada para uso diari
 - **Libro contable inmutable por movimientos:** Botones rápidos **`+ Abonar`** y **`- Retirar`** directamente en cada tarjeta y en el detalle. El saldo ahorrado **siempre** se calcula sumando abonos y restando retiros (nunca como campo mutable independiente).
 - **Progreso visual y calculadora de ritmo:** Barra de progreso en porcentaje (`0–100%`), monto ahorrado, monto faltante y ritmo sugerido (`Diario`, `Semanal`, `Quincenal`, `Mensual`) cuando existe fecha límite.
 - **Portabilidad total:** Exportación e importación de respaldo `.json` (esquema versionado `v1`) y exportación del historial completo en `.csv` con BOM UTF-8.
-- **Modo oscuro / claro y soporte offline:** PWA compilada con `vite-plugin-pwa`, íconos PNG válidos y Service Worker con actualización automática.
+- **Empaquetado Android APK (Capacitor):** Proyecto nativo en `android/` con ícono adaptativo propio (`#0b1120` + anillo esmeralda), splash screen integrado y compilación automática de `Mis-Metas.apk` hacia GitHub Releases vía `.github/workflows/build-apk.yml`.
 
 ### Fase 2 (Opcional / Diferida)
 - Implementación alternativa de `SavingsRepository` conectada a un backend propio (`FastAPI + SQLite` en Docker dentro del Home Lab) para sincronización automática entre dispositivos vía Tailscale/LAN.

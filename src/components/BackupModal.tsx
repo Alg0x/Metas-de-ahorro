@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import { Download, FileSpreadsheet, Smartphone, Upload, X } from 'lucide-react';
+import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
 import type { BackupParseResult } from '../storage/repository';
 import type { SavingsData } from '../types/savings';
 
@@ -185,23 +185,6 @@ export function BackupModal({
             </div>
           </div>
         )}
-
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
-          <p className="inline-flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <Smartphone className="h-4 w-4 text-emerald-500" />
-            Cómo tenerla como app en Android
-          </p>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4">
-            <li>
-              <strong>Chrome:</strong> Menú (⋮) → <em>Instalar aplicación</em> o{' '}
-              <em>Agregar a pantalla principal</em>.
-            </li>
-            <li>
-              <strong>Firefox:</strong> Menú (⋮) → <em>Instalar</em> o{' '}
-              <em>Agregar a pantalla de inicio</em>.
-            </li>
-          </ul>
-        </div>
       </div>
     </div>
   );
