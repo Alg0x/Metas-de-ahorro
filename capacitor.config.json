@@ -1,0 +1,8 @@
+{
+  "appId": "com.alg0x.mismetas",
+  "appName": "Mis Metas",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0b1120"
+  }
+}

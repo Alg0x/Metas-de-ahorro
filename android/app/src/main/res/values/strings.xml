@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mis Metas</string>
+    <string name="title_activity_main">Mis Metas</string>
+    <string name="package_name">com.alg0x.mismetas</string>
+    <string name="custom_url_scheme">com.alg0x.mismetas</string>
+</resources>
