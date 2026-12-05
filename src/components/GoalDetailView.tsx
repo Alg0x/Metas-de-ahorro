@@ -56,6 +56,7 @@ export function GoalDetailView({
     GOAL_CATEGORIES.find((c) => c.id === goal.category)?.label ?? 'Otro';
   const pace = calculateSavingPace(progress.remainingAmount, goal.deadline);
   const isArchived = goal.status === 'archived';
+  const hasBudgetLinks = transactions.some((tx) => Boolean(tx.budgetPeriodMonth));
 
   const sortedTransactions = [...transactions].sort((a, b) => {
     const dateDiff = b.date.localeCompare(a.date);
@@ -121,7 +122,13 @@ export function GoalDetailView({
           <p className="text-sm font-semibold text-rose-700 dark:text-rose-200">
             ¿Eliminar esta meta y todos sus movimientos? Esta acción no se puede deshacer.
           </p>
-          <div className="mt-3 flex gap-2">
+          {hasBudgetLinks && (
+            <p className="mt-1 text-xs text-rose-700/90 dark:text-rose-200/90">
+              Sus abonos reflejados en tus presupuestos mensuales desaparecerán y ese dinero volverá
+              a figurar como «libre» en esos meses. Si ya cumpliste la meta, mejor archívala.
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setConfirmDeleteGoal(false)}
@@ -129,6 +136,18 @@ export function GoalDetailView({
             >
               Cancelar
             </button>
+            {!isArchived && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteGoal(false);
+                  onToggleArchive();
+                }}
+                className="rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+              >
+                Archivar en su lugar
+              </button>
+            )}
             <button
               type="button"
               onClick={onDeleteGoal}
@@ -142,23 +161,23 @@ export function GoalDetailView({
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/90">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div
               className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${color.iconBg} ${color.iconText}`}
             >
               <CategoryIcon category={goal.category} className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {categoryLabel} · {goal.currency}
               </span>
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              <h2 className="truncate text-xl font-extrabold text-slate-900 dark:text-white">
                 {goal.name}
               </h2>
             </div>
           </div>
 
-          <span className={`rounded-full px-3 py-1 text-sm font-bold ${color.badge}`}>
+          <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-bold tabular-nums ${color.badge}`}>
             {progress.rawPercentage}%
           </span>
         </div>
@@ -170,12 +189,12 @@ export function GoalDetailView({
           />
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60 [&>div]:min-w-0">
           <div>
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Ahorrado
             </span>
-            <span className="text-sm font-bold text-slate-900 dark:text-white sm:text-base">
+            <span className="block truncate text-xs font-bold tabular-nums text-slate-900 dark:text-white sm:text-base">
               {formatMoney(progress.savedAmount, goal.currency)}
             </span>
           </div>
@@ -183,7 +202,7 @@ export function GoalDetailView({
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Te falta
             </span>
-            <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 sm:text-base">
+            <span className="block truncate text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-base">
               {progress.isReached
                 ? '¡Lograda!'
                 : formatMoney(progress.remainingAmount, goal.currency)}
@@ -193,7 +212,7 @@ export function GoalDetailView({
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Objetivo
             </span>
-            <span className="text-sm font-bold text-slate-700 dark:text-slate-200 sm:text-base">
+            <span className="block truncate text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200 sm:text-base">
               {formatMoney(goal.targetAmount, goal.currency)}
             </span>
           </div>

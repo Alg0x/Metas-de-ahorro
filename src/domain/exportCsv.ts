@@ -1,6 +1,14 @@
 import type { BudgetData } from '../types/budget';
 import type { SavingsGoal, SavingsTransaction } from '../types/savings';
 
+/**
+ * Neutralizes spreadsheet formula injection: text starting with = + - @ (or tab/CR)
+ * would be evaluated by Excel/LibreOffice, so it is prefixed with an apostrophe.
+ */
+export function sanitizeCsvText(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 function escapeCsvCell(value: string): string {
   if (/[",\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
@@ -30,12 +38,12 @@ export function buildTransactionsCsv(
     const goal = goalMap.get(tx.goalId);
     const cells = [
       tx.date,
-      goal?.name ?? 'Meta eliminada',
+      sanitizeCsvText(goal?.name ?? 'Meta eliminada'),
       goal?.currency ?? 'DOP',
       tx.type === 'deposit' ? 'Abono' : 'Retiro',
       tx.amount.toFixed(2),
       tx.budgetPeriodMonth ?? '',
-      tx.note ?? '',
+      sanitizeCsvText(tx.note ?? ''),
     ];
     rows.push(cells.map(escapeCsvCell).join(','));
   }
@@ -57,6 +65,7 @@ export function buildBudgetCsv(
     createdAt: string;
     period: string;
     kind: string;
+    flow: string;
     categoryOrSource: string;
     currency: string;
     amount: string;
@@ -72,6 +81,7 @@ export function buildBudgetCsv(
       createdAt: inc.createdAt,
       period: inc.periodMonth,
       kind: 'Ingreso',
+      flow: 'Entrada',
       categoryOrSource: inc.name,
       currency: inc.currency,
       amount: inc.amount.toFixed(2),
@@ -86,6 +96,7 @@ export function buildBudgetCsv(
       createdAt: exp.createdAt,
       period: exp.periodMonth,
       kind: 'Gasto',
+      flow: 'Salida',
       categoryOrSource: categoryMap.get(exp.categoryId) ?? exp.categoryId,
       currency: exp.currency,
       amount: exp.amount.toFixed(2),
@@ -97,13 +108,15 @@ export function buildBudgetCsv(
   for (const tx of transactions) {
     if (!tx.budgetPeriodMonth) continue;
     const goal = goalMap.get(tx.goalId);
+    if (!goal) continue;
     items.push({
       date: tx.date,
       createdAt: tx.createdAt,
       period: tx.budgetPeriodMonth,
       kind: tx.type === 'deposit' ? 'Ahorro a Meta' : 'Retiro desde Meta',
-      categoryOrSource: goal?.name ?? 'Meta',
-      currency: goal?.currency ?? 'DOP',
+      flow: tx.type === 'deposit' ? 'Salida' : 'Entrada',
+      categoryOrSource: goal.name,
+      currency: goal.currency,
       amount: tx.amount.toFixed(2),
       isFixed: 'No',
       note: tx.note ?? '',
@@ -117,7 +130,7 @@ export function buildBudgetCsv(
   });
 
   const rows: string[] = [
-    'Fecha,Periodo,Tipo,Concepto_Categoria,Moneda,Monto,Fijo,Nota',
+    'Fecha,Periodo,Tipo,Flujo,Concepto_Categoria,Moneda,Monto,Fijo,Nota',
   ];
   for (const item of items) {
     rows.push(
@@ -125,11 +138,12 @@ export function buildBudgetCsv(
         item.date,
         item.period,
         item.kind,
-        item.categoryOrSource,
+        item.flow,
+        sanitizeCsvText(item.categoryOrSource),
         item.currency,
         item.amount,
         item.isFixed,
-        item.note,
+        sanitizeCsvText(item.note),
       ]
         .map(escapeCsvCell)
         .join(','),

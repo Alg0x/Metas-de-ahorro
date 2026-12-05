@@ -1,6 +1,7 @@
 import type {
   BudgetData,
   BudgetPeriod,
+  CategoryBudgetLimit,
   ExpenseCategory,
   ExpenseEntry,
   IncomeSource,
@@ -30,7 +31,10 @@ export interface PeriodCurrencySummary {
   totalExpenses: number;
   fixedExpenses: number;
   variableExpenses: number;
+  /** Net money sent to goals this month (deposits minus withdrawals, never below 0). */
   assignedToGoals: number;
+  /** Net money returned from goals into this month's cash (withdrawals minus deposits, never below 0). */
+  withdrawnFromGoals: number;
   availableAmount: number;
   totalBudgetedLimits: number;
   spentSharePct: number;
@@ -132,11 +136,16 @@ export function calculatePeriodSummary(
     if (goalCurrencyById.get(tx.goalId) !== currency) continue;
     netAssigned += tx.type === 'deposit' ? tx.amount : -tx.amount;
   }
+  netAssigned = roundCurrency(netAssigned);
   const assignedToGoals = roundCurrency(Math.max(0, netAssigned));
+  const withdrawnFromGoals = roundCurrency(Math.max(0, -netAssigned));
+  // Invariant: totalIncome + withdrawnFromGoals - totalExpenses - assignedToGoals = availableAmount
   const availableAmount = roundCurrency(totalIncome - totalExpenses - netAssigned);
 
-  // Segmented bar percentages relative to totalIncome (or total outflows if income is 0)
-  const denominator = Math.max(totalIncome, roundCurrency(totalExpenses + assignedToGoals));
+  // Segmented bar: relative to all money that entered the month vs. all money that left it.
+  const inflow = roundCurrency(totalIncome + withdrawnFromGoals);
+  const outflow = roundCurrency(totalExpenses + assignedToGoals);
+  const denominator = Math.max(inflow, outflow);
   const spentSharePct =
     denominator > 0 ? Math.min(100, Math.round((totalExpenses / denominator) * 1000) / 10) : 0;
   const goalsSharePct =
@@ -176,7 +185,7 @@ export function calculatePeriodSummary(
         spentAmount,
         limitAmount: null,
         remainingLimit: null,
-        barPercentage: spentAmount > 0 ? 100 : 0,
+        barPercentage: 0,
         rawPercentage: null,
         health: 'unbudgeted',
       };
@@ -204,7 +213,6 @@ export function calculatePeriodSummary(
     };
   });
 
-  // Sort: budgeted or active spending categories first
   categories.sort((a, b) => {
     const aActive = a.spentAmount > 0 || a.limitAmount !== null ? 1 : 0;
     const bActive = b.spentAmount > 0 || b.limitAmount !== null ? 1 : 0;
@@ -222,6 +230,7 @@ export function calculatePeriodSummary(
     fixedExpenses,
     variableExpenses,
     assignedToGoals,
+    withdrawnFromGoals,
     availableAmount,
     totalBudgetedLimits,
     spentSharePct,
@@ -231,28 +240,10 @@ export function calculatePeriodSummary(
   };
 }
 
-/** Check whether a target month is empty and a previous month has fixed templates/limits to clone. */
-export function canCloneFromMonth(
-  fromMonth: YearMonth,
-  toMonth: YearMonth,
-  budget: BudgetData,
-): boolean {
-  if (fromMonth === toMonth) return false;
-  const toHasData =
-    budget.incomes.some((i) => i.periodMonth === toMonth) ||
-    budget.expenses.some((e) => e.periodMonth === toMonth) ||
-    budget.periods.some((p) => p.month === toMonth && p.limits.length > 0);
-  if (toHasData) return false;
-
-  const fromHasFixed =
-    budget.incomes.some((i) => i.periodMonth === fromMonth && i.isFixed) ||
-    budget.expenses.some((e) => e.periodMonth === fromMonth && e.isFixed) ||
-    budget.periods.some((p) => p.month === fromMonth && p.limits.length > 0);
-
-  return fromHasFixed;
-}
-
-/** Pure helper returning cloned period limits, fixed incomes, and fixed expenses for `toMonth`. */
+/**
+ * Pure helper returning the fixed incomes, fixed expenses and category limits of `fromMonth`
+ * that are NOT yet present in `toMonth`. Safe to call repeatedly (never duplicates).
+ */
 export function buildClonedMonthEntries(
   fromMonth: YearMonth,
   toMonth: YearMonth,
@@ -261,23 +252,28 @@ export function buildClonedMonthEntries(
   nowIso: string = new Date().toISOString(),
 ): {
   period: BudgetPeriod | null;
+  addedLimits: number;
   incomes: IncomeSource[];
   expenses: ExpenseEntry[];
 } {
-  const sourcePeriod = budget.periods.find((p) => p.month === fromMonth);
-  const period: BudgetPeriod | null =
-    sourcePeriod && sourcePeriod.limits.length > 0
-      ? {
-          month: toMonth,
-          limits: sourcePeriod.limits.map((l) => ({ ...l })),
-          createdAt: nowIso,
-        }
-      : null;
+  if (fromMonth === toMonth) {
+    return { period: null, addedLimits: 0, incomes: [], expenses: [] };
+  }
 
   const defaultDate = `${toMonth}-01`;
 
+  const existingIncomeKeys = new Set(
+    budget.incomes
+      .filter((i) => i.periodMonth === toMonth && i.isFixed)
+      .map((i) => `${i.name.toLowerCase()}|${i.currency}`),
+  );
   const incomes: IncomeSource[] = budget.incomes
-    .filter((i) => i.periodMonth === fromMonth && i.isFixed)
+    .filter(
+      (i) =>
+        i.periodMonth === fromMonth &&
+        i.isFixed &&
+        !existingIncomeKeys.has(`${i.name.toLowerCase()}|${i.currency}`),
+    )
     .map((i) => ({
       ...i,
       id: idFactory(),
@@ -286,8 +282,20 @@ export function buildClonedMonthEntries(
       createdAt: nowIso,
     }));
 
+  const existingExpenseKeys = new Set(
+    budget.expenses
+      .filter((e) => e.periodMonth === toMonth && e.isFixed)
+      .map((e) => `${e.categoryId}|${e.currency}|${(e.note ?? '').toLowerCase()}`),
+  );
   const expenses: ExpenseEntry[] = budget.expenses
-    .filter((e) => e.periodMonth === fromMonth && e.isFixed)
+    .filter(
+      (e) =>
+        e.periodMonth === fromMonth &&
+        e.isFixed &&
+        !existingExpenseKeys.has(
+          `${e.categoryId}|${e.currency}|${(e.note ?? '').toLowerCase()}`,
+        ),
+    )
     .map((e) => ({
       ...e,
       id: idFactory(),
@@ -296,5 +304,33 @@ export function buildClonedMonthEntries(
       createdAt: nowIso,
     }));
 
-  return { period, incomes, expenses };
+  const sourcePeriod = budget.periods.find((p) => p.month === fromMonth);
+  const targetPeriod = budget.periods.find((p) => p.month === toMonth);
+  const existingLimitKeys = new Set(
+    (targetPeriod?.limits ?? []).map((l) => `${l.categoryId}|${l.currency}`),
+  );
+  const missingLimits: CategoryBudgetLimit[] = (sourcePeriod?.limits ?? [])
+    .filter((l) => !existingLimitKeys.has(`${l.categoryId}|${l.currency}`))
+    .map((l) => ({ ...l }));
+
+  const period: BudgetPeriod | null =
+    missingLimits.length > 0
+      ? {
+          month: toMonth,
+          limits: [...(targetPeriod?.limits ?? []), ...missingLimits],
+          createdAt: targetPeriod?.createdAt ?? nowIso,
+        }
+      : null;
+
+  return { period, addedLimits: missingLimits.length, incomes, expenses };
+}
+
+/** True when `fromMonth` has fixed items or limits that `toMonth` is still missing. */
+export function canCloneFromMonth(
+  fromMonth: YearMonth,
+  toMonth: YearMonth,
+  budget: BudgetData,
+): boolean {
+  const cloned = buildClonedMonthEntries(fromMonth, toMonth, budget, () => 'probe');
+  return cloned.incomes.length + cloned.expenses.length + cloned.addedLimits > 0;
 }

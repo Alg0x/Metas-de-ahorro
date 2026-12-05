@@ -44,7 +44,7 @@ export function TransactionModal({
     setAmountRaw('');
     setNote('');
     setDate(getTodayDateString());
-    setLinkToBudget(true);
+    setLinkToBudget(initialType === 'deposit');
     setError(null);
   }, [isOpen, initialType, goal?.id]);
 
@@ -88,7 +88,7 @@ export function TransactionModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -118,6 +118,7 @@ export function TransactionModal({
             type="button"
             onClick={() => {
               setType('deposit');
+              setLinkToBudget(true);
               setError(null);
             }}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
@@ -134,6 +135,7 @@ export function TransactionModal({
             disabled={progress.savedAmount <= 0}
             onClick={() => {
               setType('withdrawal');
+              setLinkToBudget(false);
               setError(null);
             }}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
@@ -180,7 +182,6 @@ export function TransactionModal({
                 setError(null);
               }}
               placeholder={goal.currency === 'DOP' ? 'Ej. 2000' : 'Ej. 50'}
-              autoFocus
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-lg font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-500"
             />
 
@@ -284,7 +285,7 @@ export function TransactionModal({
           >
             <span className="inline-flex items-center gap-1.5">
               <Wallet className="h-3.5 w-3.5" />
-              Reflejar en presupuesto del mes
+              {isDeposit ? 'Reflejar en presupuesto del mes' : 'Devolver al disponible de este mes'}
             </span>
             <span>{linkToBudget ? 'Sí' : 'No'}</span>
           </button>

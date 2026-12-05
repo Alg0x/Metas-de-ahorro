@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   buildClonedMonthEntries,
   deriveYearMonthFromDate,
@@ -15,11 +15,7 @@ import {
   STORAGE_KEY_V2,
 } from '../storage/localStorageRepository';
 import type { BackupParseResult, SavingsRepository } from '../storage/repository';
-import type {
-  ExpenseEntry,
-  IncomeSource,
-  YearMonth,
-} from '../types/budget';
+import type { ExpenseEntry, IncomeSource, YearMonth } from '../types/budget';
 import type {
   AppBackupV2,
   AppStateV2,
@@ -71,6 +67,12 @@ export interface ExpenseInput {
   note?: string;
 }
 
+export type AddTransactionResult =
+  | { ok: true; newStatus: GoalStatus; txId: string }
+  | { ok: false; error: string };
+
+export type SimpleResult = { ok: true } | { ok: false; error: string };
+
 function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -78,6 +80,11 @@ function generateId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * Central app store. All actions read the authoritative `stateRef` synchronously, compute the next
+ * immutable state as a pure value, then commit it (state + persistence) in one step. This keeps
+ * return values deterministic under React 19 batching/StrictMode and removes impure updaters.
+ */
 export function useSavingsStore(customRepository?: SavingsRepository) {
   const repository = useMemo<SavingsRepository>(
     () =>
@@ -87,49 +94,53 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
   );
 
   const [data, setData] = useState<AppStateV2>(() => repository.loadAll());
-  const isInitialMount = useRef(true);
+  const [loadNotice] = useState<string | null>(() => repository.consumeLoadNotice());
+  const [saveFailed, setSaveFailed] = useState(false);
+  const stateRef = useRef<AppStateV2>(data);
 
-  useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
-    repository.saveAll(data);
-  }, [data, repository]);
+  const commit = useCallback(
+    (next: AppStateV2): void => {
+      stateRef.current = next;
+      setData(next);
+      setSaveFailed(!repository.saveAll(next));
+    },
+    [repository],
+  );
 
-  const createGoal = useCallback((input: GoalInput): SavingsGoal => {
-    const newGoal: SavingsGoal = {
-      id: generateId(),
-      name: input.name.trim(),
-      targetAmount: roundCurrency(input.targetAmount),
-      currency: input.currency,
-      deadline: input.deadline?.trim() || undefined,
-      category: input.category,
-      color: input.color,
-      notes: input.notes?.trim() || undefined,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-    };
+  // ---------------- Goals ---------------- //
 
-    setData((prev) => ({
-      ...prev,
-      goals: [newGoal, ...prev.goals],
-    }));
+  const createGoal = useCallback(
+    (input: GoalInput): SavingsGoal => {
+      const prev = stateRef.current;
+      const newGoal: SavingsGoal = {
+        id: generateId(),
+        name: input.name.trim(),
+        targetAmount: roundCurrency(input.targetAmount),
+        currency: input.currency,
+        deadline: input.deadline?.trim() || undefined,
+        category: input.category,
+        color: input.color,
+        notes: input.notes?.trim() || undefined,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+      };
+      commit({ ...prev, goals: [newGoal, ...prev.goals] });
+      return newGoal;
+    },
+    [commit],
+  );
 
-    return newGoal;
-  }, []);
-
-  const updateGoal = useCallback((goalId: string, patch: GoalInput): void => {
-    setData((prev) => {
+  const updateGoal = useCallback(
+    (goalId: string, patch: GoalInput): void => {
+      const prev = stateRef.current;
       const target = roundCurrency(patch.targetAmount);
-      return {
+      commit({
         ...prev,
         goals: prev.goals.map((goal) => {
           if (goal.id !== goalId) return goal;
           const hasMovements = prev.transactions.some((tx) => tx.goalId === goal.id);
           const safeCurrency = hasMovements ? goal.currency : patch.currency;
           const balance = calculateGoalBalance(goal.id, prev.transactions);
-          const nextStatus = deriveGoalStatusAfterBalance(goal.status, balance, target);
           return {
             ...goal,
             name: patch.name.trim(),
@@ -139,277 +150,308 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
             category: patch.category,
             color: patch.color,
             notes: patch.notes?.trim() || undefined,
-            status: nextStatus,
+            status: deriveGoalStatusAfterBalance(goal.status, balance, target),
           };
         }),
-      };
-    });
-  }, []);
-
-  const setGoalArchived = useCallback((goalId: string, archived: boolean): void => {
-    setData((prev) => ({
-      ...prev,
-      goals: prev.goals.map((goal) => {
-        if (goal.id !== goalId) return goal;
-        if (archived) {
-          return { ...goal, status: 'archived' };
-        }
-        const balance = calculateGoalBalance(goal.id, prev.transactions);
-        return {
-          ...goal,
-          status: deriveGoalStatusAfterBalance('active', balance, goal.targetAmount),
-        };
-      }),
-    }));
-  }, []);
-
-  const deleteGoal = useCallback((goalId: string): void => {
-    setData((prev) => ({
-      ...prev,
-      goals: prev.goals.filter((g) => g.id !== goalId),
-      transactions: prev.transactions.filter((tx) => tx.goalId !== goalId),
-    }));
-  }, []);
-
-  const addTransaction = useCallback(
-    (
-      input: TransactionInput,
-    ): { ok: true; newStatus: GoalStatus; txId: string } | { ok: false; error: string } => {
-      let outcome:
-        | { ok: true; newStatus: GoalStatus; txId: string }
-        | { ok: false; error: string } = {
-        ok: false,
-        error: 'No se encontró la meta seleccionada.',
-      };
-
-      const txId = generateId();
-
-      setData((prev) => {
-        const targetGoal = prev.goals.find((g) => g.id === input.goalId);
-        if (!targetGoal) {
-          outcome = { ok: false, error: 'No se encontró la meta seleccionada.' };
-          return prev;
-        }
-
-        const amount = roundCurrency(input.amount);
-        const currentBalance = calculateGoalBalance(targetGoal.id, prev.transactions);
-        const validation = validateTransaction(input.type, amount, currentBalance);
-        if (!validation.ok) {
-          outcome = validation;
-          return prev;
-        }
-
-        const newTx: SavingsTransaction = {
-          id: txId,
-          goalId: targetGoal.id,
-          type: input.type,
-          amount,
-          note: input.note?.trim() || undefined,
-          date: input.date,
-          createdAt: new Date().toISOString(),
-          budgetPeriodMonth: input.budgetPeriodMonth,
-        };
-
-        const nextTransactions = [newTx, ...prev.transactions];
-        const nextBalance = calculateGoalBalance(targetGoal.id, nextTransactions);
-        const nextStatus = deriveGoalStatusAfterBalance(
-          targetGoal.status,
-          nextBalance,
-          targetGoal.targetAmount,
-        );
-        outcome = { ok: true, newStatus: nextStatus, txId };
-
-        return {
-          ...prev,
-          goals: prev.goals.map((g) =>
-            g.id === targetGoal.id ? { ...g, status: nextStatus } : g,
-          ),
-          transactions: nextTransactions,
-        };
       });
-
-      return outcome;
     },
-    [],
+    [commit],
   );
 
-  const deleteTransaction = useCallback((transactionId: string): void => {
-    setData((prev) => {
-      const targetTx = prev.transactions.find((tx) => tx.id === transactionId);
-      if (!targetTx) return prev;
-      const nextTransactions = prev.transactions.filter((tx) => tx.id !== transactionId);
+  const setGoalArchived = useCallback(
+    (goalId: string, archived: boolean): void => {
+      const prev = stateRef.current;
+      commit({
+        ...prev,
+        goals: prev.goals.map((goal) => {
+          if (goal.id !== goalId) return goal;
+          if (archived) return { ...goal, status: 'archived' };
+          const balance = calculateGoalBalance(goal.id, prev.transactions);
+          return {
+            ...goal,
+            status: deriveGoalStatusAfterBalance('active', balance, goal.targetAmount),
+          };
+        }),
+      });
+    },
+    [commit],
+  );
 
-      return {
+  const deleteGoal = useCallback(
+    (goalId: string): void => {
+      const prev = stateRef.current;
+      commit({
+        ...prev,
+        goals: prev.goals.filter((g) => g.id !== goalId),
+        transactions: prev.transactions.filter((tx) => tx.goalId !== goalId),
+      });
+    },
+    [commit],
+  );
+
+  // ---------------- Goal transactions ---------------- //
+
+  const addTransaction = useCallback(
+    (input: TransactionInput): AddTransactionResult => {
+      const prev = stateRef.current;
+      const targetGoal = prev.goals.find((g) => g.id === input.goalId);
+      if (!targetGoal) {
+        return { ok: false, error: 'No se encontró la meta seleccionada.' };
+      }
+
+      const amount = roundCurrency(input.amount);
+      const currentBalance = calculateGoalBalance(targetGoal.id, prev.transactions);
+      const validation = validateTransaction(input.type, amount, currentBalance);
+      if (!validation.ok) return validation;
+
+      const txId = generateId();
+      const newTx: SavingsTransaction = {
+        id: txId,
+        goalId: targetGoal.id,
+        type: input.type,
+        amount,
+        note: input.note?.trim() || undefined,
+        date: input.date,
+        createdAt: new Date().toISOString(),
+        budgetPeriodMonth: input.budgetPeriodMonth,
+      };
+
+      const nextTransactions = [newTx, ...prev.transactions];
+      const nextBalance = calculateGoalBalance(targetGoal.id, nextTransactions);
+      const nextStatus = deriveGoalStatusAfterBalance(
+        targetGoal.status,
+        nextBalance,
+        targetGoal.targetAmount,
+      );
+
+      commit({
+        ...prev,
+        goals: prev.goals.map((g) => (g.id === targetGoal.id ? { ...g, status: nextStatus } : g)),
+        transactions: nextTransactions,
+      });
+      return { ok: true, newStatus: nextStatus, txId };
+    },
+    [commit],
+  );
+
+  const deleteTransaction = useCallback(
+    (transactionId: string): SimpleResult => {
+      const prev = stateRef.current;
+      const targetTx = prev.transactions.find((tx) => tx.id === transactionId);
+      if (!targetTx) return { ok: false, error: 'No se encontró el movimiento.' };
+
+      const nextTransactions = prev.transactions.filter((tx) => tx.id !== transactionId);
+      if (calculateGoalBalance(targetTx.goalId, nextTransactions) < 0) {
+        return {
+          ok: false,
+          error: 'No puedes borrar este abono: la meta quedaría en negativo. Borra primero los retiros.',
+        };
+      }
+
+      commit({
         ...prev,
         goals: prev.goals.map((g) => {
           if (g.id !== targetTx.goalId) return g;
           const balance = calculateGoalBalance(g.id, nextTransactions);
-          return {
-            ...g,
-            status: deriveGoalStatusAfterBalance(g.status, balance, g.targetAmount),
-          };
+          return { ...g, status: deriveGoalStatusAfterBalance(g.status, balance, g.targetAmount) };
         }),
         transactions: nextTransactions,
-      };
-    });
-  }, []);
-
-  // ---------------- Budget Actions ---------------- //
-
-  const addIncome = useCallback((input: IncomeInput): IncomeSource => {
-    const periodMonth = input.periodMonth ?? deriveYearMonthFromDate(input.date);
-    const entry: IncomeSource = {
-      id: generateId(),
-      periodMonth,
-      name: input.name.trim(),
-      amount: roundCurrency(input.amount),
-      currency: input.currency,
-      date: input.date,
-      isFixed: Boolean(input.isFixed),
-      note: input.note?.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    };
-
-    setData((prev) => ({
-      ...prev,
-      budget: {
-        ...prev.budget,
-        incomes: [entry, ...prev.budget.incomes],
-      },
-    }));
-
-    return entry;
-  }, []);
-
-  const deleteIncome = useCallback((incomeId: string): void => {
-    setData((prev) => ({
-      ...prev,
-      budget: {
-        ...prev.budget,
-        incomes: prev.budget.incomes.filter((i) => i.id !== incomeId),
-      },
-    }));
-  }, []);
-
-  const addExpense = useCallback((input: ExpenseInput): ExpenseEntry => {
-    const periodMonth = input.periodMonth ?? deriveYearMonthFromDate(input.date);
-    const entry: ExpenseEntry = {
-      id: generateId(),
-      periodMonth,
-      categoryId: input.categoryId,
-      amount: roundCurrency(input.amount),
-      currency: input.currency,
-      date: input.date,
-      isFixed: Boolean(input.isFixed),
-      note: input.note?.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    };
-
-    setData((prev) => ({
-      ...prev,
-      budget: {
-        ...prev.budget,
-        expenses: [entry, ...prev.budget.expenses],
-      },
-    }));
-
-    return entry;
-  }, []);
-
-  const deleteExpense = useCallback((expenseId: string): void => {
-    setData((prev) => ({
-      ...prev,
-      budget: {
-        ...prev.budget,
-        expenses: prev.budget.expenses.filter((e) => e.id !== expenseId),
-      },
-    }));
-  }, []);
-
-  const setCategoryLimit = useCallback(
-    (month: YearMonth, categoryId: string, currency: Currency, limitAmount: number | null): void => {
-      setData((prev) => {
-        const existingPeriod = prev.budget.periods.find((p) => p.month === month);
-        const filteredLimits = (existingPeriod?.limits ?? []).filter(
-          (l) => !(l.categoryId === categoryId && l.currency === currency),
-        );
-
-        const nextLimits =
-          limitAmount !== null && limitAmount > 0
-            ? [
-                ...filteredLimits,
-                { categoryId, currency, limitAmount: roundCurrency(limitAmount) },
-              ]
-            : filteredLimits;
-
-        const nextPeriods = existingPeriod
-          ? prev.budget.periods.map((p) =>
-              p.month === month ? { ...p, limits: nextLimits } : p,
-            )
-          : [
-              ...prev.budget.periods,
-              { month, limits: nextLimits, createdAt: new Date().toISOString() },
-            ];
-
-        return {
-          ...prev,
-          budget: {
-            ...prev.budget,
-            periods: nextPeriods,
-          },
-        };
       });
+      return { ok: true };
     },
-    [],
+    [commit],
   );
 
-  const cloneMonthFrom = useCallback((fromMonth: YearMonth, toMonth: YearMonth): number => {
-    let copiedCount = 0;
-    setData((prev) => {
-      const cloned = buildClonedMonthEntries(
-        fromMonth,
-        toMonth,
-        prev.budget,
-        generateId,
-      );
-      copiedCount =
-        cloned.incomes.length +
-        cloned.expenses.length +
-        (cloned.period?.limits.length ?? 0);
+  // ---------------- Budget ---------------- //
 
-      if (copiedCount === 0) return prev;
+  const addIncome = useCallback(
+    (input: IncomeInput): IncomeSource => {
+      const prev = stateRef.current;
+      const entry: IncomeSource = {
+        id: generateId(),
+        periodMonth: input.periodMonth ?? deriveYearMonthFromDate(input.date),
+        name: input.name.trim(),
+        amount: roundCurrency(input.amount),
+        currency: input.currency,
+        date: input.date,
+        isFixed: Boolean(input.isFixed),
+        note: input.note?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      commit({ ...prev, budget: { ...prev.budget, incomes: [entry, ...prev.budget.incomes] } });
+      return entry;
+    },
+    [commit],
+  );
 
-      const otherPeriods = prev.budget.periods.filter((p) => p.month !== toMonth);
-      return {
+  const updateIncome = useCallback(
+    (incomeId: string, input: IncomeInput): void => {
+      const prev = stateRef.current;
+      commit({
         ...prev,
         budget: {
           ...prev.budget,
-          periods: cloned.period ? [...otherPeriods, cloned.period] : otherPeriods,
+          incomes: prev.budget.incomes.map((i) =>
+            i.id !== incomeId
+              ? i
+              : {
+                  ...i,
+                  name: input.name.trim(),
+                  amount: roundCurrency(input.amount),
+                  currency: input.currency,
+                  date: input.date,
+                  periodMonth: input.periodMonth ?? deriveYearMonthFromDate(input.date),
+                  isFixed: Boolean(input.isFixed),
+                  note: input.note?.trim() || undefined,
+                },
+          ),
+        },
+      });
+    },
+    [commit],
+  );
+
+  const deleteIncome = useCallback(
+    (incomeId: string): void => {
+      const prev = stateRef.current;
+      commit({
+        ...prev,
+        budget: { ...prev.budget, incomes: prev.budget.incomes.filter((i) => i.id !== incomeId) },
+      });
+    },
+    [commit],
+  );
+
+  const addExpense = useCallback(
+    (input: ExpenseInput): ExpenseEntry => {
+      const prev = stateRef.current;
+      const entry: ExpenseEntry = {
+        id: generateId(),
+        periodMonth: input.periodMonth ?? deriveYearMonthFromDate(input.date),
+        categoryId: input.categoryId,
+        amount: roundCurrency(input.amount),
+        currency: input.currency,
+        date: input.date,
+        isFixed: Boolean(input.isFixed),
+        note: input.note?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      commit({ ...prev, budget: { ...prev.budget, expenses: [entry, ...prev.budget.expenses] } });
+      return entry;
+    },
+    [commit],
+  );
+
+  const updateExpense = useCallback(
+    (expenseId: string, input: ExpenseInput): void => {
+      const prev = stateRef.current;
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          expenses: prev.budget.expenses.map((e) =>
+            e.id !== expenseId
+              ? e
+              : {
+                  ...e,
+                  categoryId: input.categoryId,
+                  amount: roundCurrency(input.amount),
+                  currency: input.currency,
+                  date: input.date,
+                  periodMonth: input.periodMonth ?? deriveYearMonthFromDate(input.date),
+                  isFixed: Boolean(input.isFixed),
+                  note: input.note?.trim() || undefined,
+                },
+          ),
+        },
+      });
+    },
+    [commit],
+  );
+
+  const deleteExpense = useCallback(
+    (expenseId: string): void => {
+      const prev = stateRef.current;
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          expenses: prev.budget.expenses.filter((e) => e.id !== expenseId),
+        },
+      });
+    },
+    [commit],
+  );
+
+  const setCategoryLimit = useCallback(
+    (month: YearMonth, categoryId: string, currency: Currency, limitAmount: number | null): void => {
+      const prev = stateRef.current;
+      const existingPeriod = prev.budget.periods.find((p) => p.month === month);
+      const filteredLimits = (existingPeriod?.limits ?? []).filter(
+        (l) => !(l.categoryId === categoryId && l.currency === currency),
+      );
+      const nextLimits =
+        limitAmount !== null && limitAmount > 0
+          ? [...filteredLimits, { categoryId, currency, limitAmount: roundCurrency(limitAmount) }]
+          : filteredLimits;
+
+      const nextPeriods = existingPeriod
+        ? prev.budget.periods.map((p) => (p.month === month ? { ...p, limits: nextLimits } : p))
+        : [...prev.budget.periods, { month, limits: nextLimits, createdAt: new Date().toISOString() }];
+
+      commit({ ...prev, budget: { ...prev.budget, periods: nextPeriods } });
+    },
+    [commit],
+  );
+
+  /** Copies fixed incomes/expenses/limits missing in `toMonth`. Idempotent: never duplicates. */
+  const cloneMonthFrom = useCallback(
+    (fromMonth: YearMonth, toMonth: YearMonth): number => {
+      const prev = stateRef.current;
+      const cloned = buildClonedMonthEntries(fromMonth, toMonth, prev.budget, generateId);
+      const copied = cloned.incomes.length + cloned.expenses.length + cloned.addedLimits;
+      if (copied === 0) return 0;
+
+      const otherPeriods = prev.budget.periods.filter((p) => p.month !== toMonth);
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          periods: cloned.period ? [...otherPeriods, cloned.period] : prev.budget.periods,
           incomes: [...cloned.incomes, ...prev.budget.incomes],
           expenses: [...cloned.expenses, ...prev.budget.expenses],
         },
-      };
-    });
-    return copiedCount;
-  }, []);
+      });
+      return copied;
+    },
+    [commit],
+  );
 
-  const exportBackup = useCallback((): AppBackupV2 => {
-    return repository.exportBackup(data);
-  }, [data, repository]);
+  // ---------------- Backup ---------------- //
+
+  const exportBackup = useCallback(
+    (): AppBackupV2 => repository.exportBackup(stateRef.current),
+    [repository],
+  );
 
   const parseBackup = useCallback(
     (raw: unknown): BackupParseResult => repository.parseAndValidateBackup(raw),
     [repository],
   );
 
-  const importData = useCallback((nextData: AppStateV2): void => {
-    setData(nextData);
-  }, []);
+  const importData = useCallback(
+    (nextData: AppStateV2): void => {
+      commit(nextData);
+    },
+    [commit],
+  );
 
   return {
     goals: data.goals,
     transactions: data.transactions,
     budget: data.budget,
+    loadNotice,
+    saveFailed,
     createGoal,
     updateGoal,
     setGoalArchived,
@@ -417,8 +459,10 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
     addTransaction,
     deleteTransaction,
     addIncome,
+    updateIncome,
     deleteIncome,
     addExpense,
+    updateExpense,
     deleteExpense,
     setCategoryLimit,
     cloneMonthFrom,

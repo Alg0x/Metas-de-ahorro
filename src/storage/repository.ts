@@ -11,7 +11,10 @@ export type BackupParseResult =
 
 export interface SavingsRepository {
   loadAll(): AppStateV2;
-  saveAll(data: AppStateV2): void;
+  /** Returns false when the write failed (e.g. storage quota exceeded). */
+  saveAll(data: AppStateV2): boolean;
   exportBackup(data: AppStateV2): AppBackupV2;
   parseAndValidateBackup(raw: unknown): BackupParseResult;
+  /** One-shot message describing any data recovery performed by the last loadAll(). */
+  consumeLoadNotice(): string | null;
 }

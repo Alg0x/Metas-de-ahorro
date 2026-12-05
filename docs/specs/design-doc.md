@@ -37,3 +37,22 @@ flowchart TD
 1. Suite `Vitest` sobre cálculos de metas, cálculos de presupuesto/sobres, clonado de mes y migración `v1 -> v2`.
 2. Verificación estricta de tipos con `npm run typecheck`.
 3. Compilación de producción + sincronización Capacitor (`npm run cap:sync`) y generación automática de `Mis-Metas.apk` en GitHub Actions / Releases.
+
+## 4. Auditoría multi-agente y correcciones (v2.0.0)
+Cuatro revisores independientes (QA, Arquitecto, UI/UX y Producto) auditaron la v2. Resumen de lo resuelto:
+
+| Área | Hallazgo | Corrección |
+| :--- | :--- | :--- |
+| Distribución | APK firmado con llave efímera por build → no se podía actualizar sin borrar datos | Firma persistente (`pkcs12` en GitHub Secrets), `versionCode = run_number`, tag `latest` movido en cada release |
+| Estado React | Retorno de `addTransaction`/`cloneMonthFrom` dependía de mutar variables dentro de `setState` (falsos errores y abonos duplicados) | `stateRef` + `commit()` puro; sin efecto de guardado en el montaje |
+| Contabilidad | Retiros vinculados al presupuesto descuadraban "Libre", barra y signo del feed | `withdrawnFromGoals`; invariante `ingresos + de metas − gastos − a metas = libre`; retiro vuelve `+` |
+| Fechas | `QuickEntryModal` forzaba el mes visible ignorando la fecha elegida | El período se deriva siempre de la fecha |
+| Entrada de montos | Sin decimales en RD$, `000` corrompía escala, formatos `1.500,50` mal leídos | Teclado con `.` siempre, parser por separador final, tope `999,999,999.99` |
+| Persistencia | Poda silenciosa de registros, snapshot sobrescrito, sin rescate desde v1 | Snapshots rotativos, fallback a v1, aviso al usuario, `saveAll` sin excepciones |
+| Integridad | Importación aceptaba saldos negativos, fechas inválidas y estados incoherentes | Validación de invariantes y reconciliación de estado |
+| Flujo | Sin editar ingresos/gastos; "Clonar" desaparecía con 1 gasto suelto; borrar abono dejaba meta en negativo | Edición in-place, clonado idempotente, borrado protegido, aviso + "Archivar en su lugar" |
+| Android | Botón Atrás cerraba la app; Share cancelado = falso error; picker `.json` bloqueado; backup en nube | `@capacitor/app`, resultado `exported/canceled`, `accept` amplio, `allowBackup=false` |
+| Seguridad datos | Inyección de fórmulas en CSV | `sanitizeCsvText` |
+| UI | Desbordes a 360 px, safe-area, falsas alertas en sobres sin tope, blancos táctiles de 28 px | Ajustes de layout, barra neutra "sin tope", controles de 36 px |
+
+Cobertura: 33 pruebas Vitest (cálculo, presupuesto, teclado, parser, migración y recuperación de datos).

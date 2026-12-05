@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
         manifest: {
           name: 'Mis Metas — Ahorro Personal',
           short_name: 'Mis Metas',
-          description: 'Micro app local para registrar metas de ahorro, abonos y retiros.',
+          description: 'App local para llevar tu presupuesto mensual y tus metas de ahorro.',
           theme_color: '#0b1120',
           background_color: '#0b1120',
           display: 'standalone',

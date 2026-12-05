@@ -70,7 +70,7 @@ export function BackupModal({
       onClick={handleClose}
     >
       <div
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden" />
@@ -121,7 +121,7 @@ export function BackupModal({
             <button
               type="button"
               onClick={onExportBudgetCsv}
-              disabled={budgetEntriesCount === 0 && transactionsCount === 0}
+              disabled={budgetEntriesCount === 0}
               className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
             >
               <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-sky-500" />
@@ -167,7 +167,7 @@ export function BackupModal({
             </div>
             <input
               type="file"
-              accept="application/json,.json"
+              accept=".json,application/json,text/plain,application/octet-stream"
               onChange={handleFileChange}
               className="hidden"
             />

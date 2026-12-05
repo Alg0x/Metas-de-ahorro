@@ -1,30 +1,33 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Calendar, FileText, Repeat, Wallet, X } from 'lucide-react';
+import { deriveYearMonthFromDate } from '../domain/budgetCalculations';
 import {
   formatMoney,
   getTodayDateString,
+  roundCurrency,
   validateAmountInput,
 } from '../domain/calculations';
 import type {
+  AddTransactionResult,
   ExpenseInput,
   IncomeInput,
   TransactionInput,
 } from '../hooks/useSavingsStore';
-import type { ExpenseCategory, YearMonth } from '../types/budget';
-import {
-  GOAL_COLOR_TOKENS,
-  type Currency,
-  type GoalStatus,
-  type SavingsGoal,
-} from '../types/savings';
+import type { ExpenseCategory, ExpenseEntry, IncomeSource, YearMonth } from '../types/budget';
+import { GOAL_COLOR_TOKENS, type Currency, type SavingsGoal } from '../types/savings';
 import { BudgetCategoryIcon } from './BudgetCategoryIcon';
 import { NumericKeypad } from './NumericKeypad';
 
 export type QuickEntryMode = 'expense' | 'income' | 'goal';
 
+export type EditingEntry =
+  | { kind: 'expense'; entry: ExpenseEntry }
+  | { kind: 'income'; entry: IncomeSource };
+
 interface QuickEntryModalProps {
   isOpen: boolean;
   initialMode: QuickEntryMode;
+  editing: EditingEntry | null;
   defaultCurrency: Currency;
   defaultCategoryId?: string;
   defaultGoalId?: string;
@@ -34,16 +37,25 @@ interface QuickEntryModalProps {
   onClose: () => void;
   onAddExpense: (input: ExpenseInput) => void;
   onAddIncome: (input: IncomeInput) => void;
-  onAddGoalDeposit: (
-    input: TransactionInput,
-  ) => { ok: true; newStatus: GoalStatus; txId: string } | { ok: false; error: string };
+  onUpdateExpense: (id: string, input: ExpenseInput) => void;
+  onUpdateIncome: (id: string, input: IncomeInput) => void;
+  onAddGoalDeposit: (input: TransactionInput) => AddTransactionResult;
 }
 
 const INCOME_PRESETS = ['Quincena', 'Trabajo FIXZ', 'Bono / Extra', 'Venta'];
 
+/** Formats the raw keypad string with thousands separators while typing (keeps trailing '.'). */
+function formatRawAmount(raw: string): string {
+  if (!raw) return '0';
+  const [intPart, decPart] = raw.split('.');
+  const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return decPart === undefined ? withCommas : `${withCommas}.${decPart}`;
+}
+
 export function QuickEntryModal({
   isOpen,
   initialMode,
+  editing,
   defaultCurrency,
   defaultCategoryId,
   defaultGoalId,
@@ -53,6 +65,8 @@ export function QuickEntryModal({
   onClose,
   onAddExpense,
   onAddIncome,
+  onUpdateExpense,
+  onUpdateIncome,
   onAddGoalDeposit,
 }: QuickEntryModalProps) {
   const activeGoals = goals.filter((g) => g.status !== 'archived');
@@ -61,44 +75,69 @@ export function QuickEntryModal({
   const [mode, setMode] = useState<QuickEntryMode>(initialMode);
   const [currency, setCurrency] = useState<Currency>(defaultCurrency);
   const [amountRaw, setAmountRaw] = useState('');
-  const [categoryId, setCategoryId] = useState(
-    defaultCategoryId ?? activeCategories[0]?.id ?? 'alimentacion',
-  );
+  const [categoryId, setCategoryId] = useState('');
   const [incomeName, setIncomeName] = useState('Quincena');
-  const [goalId, setGoalId] = useState(defaultGoalId ?? activeGoals[0]?.id ?? '');
+  const [goalId, setGoalId] = useState('');
   const [isFixed, setIsFixed] = useState(false);
   const [linkToBudget, setLinkToBudget] = useState(true);
   const [date, setDate] = useState(getTodayDateString());
   const [note, setNote] = useState('');
   const [showMetaInputs, setShowMetaInputs] = useState(false);
+  const [textFocused, setTextFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setError(null);
+    setTextFocused(false);
+
+    if (editing) {
+      const e = editing.entry;
+      setMode(editing.kind);
+      setCurrency(e.currency);
+      setAmountRaw(String(e.amount));
+      setIsFixed(Boolean(e.isFixed));
+      setDate(e.date);
+      setNote(e.note ?? '');
+      setShowMetaInputs(true);
+      if (editing.kind === 'expense') {
+        setCategoryId(editing.entry.categoryId);
+      } else {
+        setIncomeName(editing.entry.name);
+      }
+      return;
+    }
+
     setMode(initialMode);
     setCurrency(defaultCurrency);
     setAmountRaw('');
-    setCategoryId(defaultCategoryId ?? activeCategories[0]?.id ?? 'alimentacion');
+    setCategoryId(defaultCategoryId ?? activeCategories[0]?.id ?? '');
     setIncomeName('Quincena');
-    setGoalId(defaultGoalId ?? activeGoals[0]?.id ?? '');
+    const matchingGoal = activeGoals.find((g) => g.currency === defaultCurrency);
+    setGoalId(defaultGoalId ?? matchingGoal?.id ?? activeGoals[0]?.id ?? '');
     setIsFixed(false);
     setLinkToBudget(true);
     const today = getTodayDateString();
     setDate(today.startsWith(activePeriodMonth) ? today : `${activePeriodMonth}-01`);
     setNote('');
     setShowMetaInputs(false);
-    setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialMode, defaultCurrency, defaultCategoryId, defaultGoalId, activePeriodMonth]);
+  }, [isOpen, initialMode, editing, defaultCurrency, defaultCategoryId, defaultGoalId, activePeriodMonth]);
 
   if (!isOpen) return null;
 
+  const isEditing = editing !== null;
   const selectedGoal = activeGoals.find((g) => g.id === goalId) ?? activeGoals[0] ?? null;
   const effectiveCurrency: Currency =
     mode === 'goal' && selectedGoal ? selectedGoal.currency : currency;
+  const effectivePeriod = deriveYearMonthFromDate(date, activePeriodMonth);
+  const quickChips = effectiveCurrency === 'DOP' ? [200, 500, 1000, 2500] : [10, 25, 50, 100];
 
-  const quickChips =
-    effectiveCurrency === 'DOP' ? [200, 500, 1000, 2500] : [10, 25, 50, 100];
+  const addChip = (preset: number) => {
+    const base = Number(amountRaw) || 0;
+    setAmountRaw(String(roundCurrency(base + preset)));
+    setError(null);
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -107,32 +146,40 @@ export function QuickEntryModal({
       setError(parsed.error);
       return;
     }
+    const cleanNote = note.trim() || undefined;
 
     if (mode === 'expense') {
-      onAddExpense({
+      if (!categoryId) {
+        setError('Elige un sobre de gasto.');
+        return;
+      }
+      const input: ExpenseInput = {
         categoryId,
         amount: parsed.value,
         currency: effectiveCurrency,
         date,
-        periodMonth: activePeriodMonth,
+        periodMonth: effectivePeriod,
         isFixed,
-        note: note.trim() || undefined,
-      });
+        note: cleanNote,
+      };
+      if (editing?.kind === 'expense') onUpdateExpense(editing.entry.id, input);
+      else onAddExpense(input);
       onClose();
       return;
     }
 
     if (mode === 'income') {
-      const cleanName = incomeName.trim() || 'Ingreso';
-      onAddIncome({
-        name: cleanName,
+      const input: IncomeInput = {
+        name: incomeName.trim() || 'Ingreso',
         amount: parsed.value,
         currency: effectiveCurrency,
         date,
-        periodMonth: activePeriodMonth,
+        periodMonth: effectivePeriod,
         isFixed,
-        note: note.trim() || undefined,
-      });
+        note: cleanNote,
+      };
+      if (editing?.kind === 'income') onUpdateIncome(editing.entry.id, input);
+      else onAddIncome(input);
       onClose();
       return;
     }
@@ -147,10 +194,9 @@ export function QuickEntryModal({
       type: 'deposit',
       amount: parsed.value,
       date,
-      note: note.trim() || undefined,
-      budgetPeriodMonth: linkToBudget ? activePeriodMonth : undefined,
+      note: cleanNote,
+      budgetPeriodMonth: linkToBudget ? effectivePeriod : undefined,
     });
-
     if (!res.ok) {
       setError(res.error);
       return;
@@ -158,29 +204,34 @@ export function QuickEntryModal({
     onClose();
   };
 
+  const tabs = [
+    { id: 'expense', label: 'Gasto', activeClass: 'bg-rose-600 text-white' },
+    { id: 'income', label: 'Ingreso', activeClass: 'bg-emerald-600 text-white' },
+    { id: 'goal', label: 'A Meta', activeClass: 'bg-sky-600 text-white' },
+  ] as const;
+  const visibleTabs = isEditing ? tabs.filter((t) => t.id === mode) : tabs;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Registro rápido"
+      aria-label={isEditing ? 'Editar registro' : 'Registro rápido'}
       onClick={onClose}
     >
       <div
-        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white px-4 pb-5 pt-3 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-5"
+        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden" />
 
         <div className="flex items-center justify-between gap-2">
-          <div className="grid flex-1 grid-cols-3 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            {(
-              [
-                { id: 'expense', label: 'Gasto', activeClass: 'bg-rose-600 text-white' },
-                { id: 'income', label: 'Ingreso', activeClass: 'bg-emerald-600 text-white' },
-                { id: 'goal', label: 'A Meta', activeClass: 'bg-sky-600 text-white' },
-              ] as const
-            ).map((tab) => (
+          <div
+            className={`grid flex-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 ${
+              visibleTabs.length === 1 ? 'grid-cols-1' : 'grid-cols-3'
+            }`}
+          >
+            {visibleTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -194,7 +245,7 @@ export function QuickEntryModal({
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                {tab.label}
+                {isEditing ? `Editar ${tab.label.toLowerCase()}` : tab.label}
               </button>
             ))}
           </div>
@@ -203,14 +254,13 @@ export function QuickEntryModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-3 space-y-3">
-          {/* Amount Display + Currency Switch */}
           <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/70">
             <div className="min-w-0">
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -218,18 +268,18 @@ export function QuickEntryModal({
               </span>
               <p className="truncate text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
                 {effectiveCurrency === 'DOP' ? 'RD$ ' : 'US$ '}
-                {amountRaw || '0'}
+                {formatRawAmount(amountRaw)}
               </p>
             </div>
 
-            {mode !== 'goal' && (
+            {mode !== 'goal' && !isEditing && (
               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-900">
                 {(['DOP', 'USD'] as const).map((curr) => (
                   <button
                     key={curr}
                     type="button"
                     onClick={() => setCurrency(curr)}
-                    className={`rounded-md px-2 py-1 transition ${
+                    className={`rounded-md px-2.5 py-1.5 transition ${
                       currency === curr
                         ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
                         : 'text-slate-500 dark:text-slate-400'
@@ -242,24 +292,19 @@ export function QuickEntryModal({
             )}
           </div>
 
-          {/* Quick Amount Chips */}
           <div className="flex flex-wrap gap-1.5">
             {quickChips.map((preset) => (
               <button
                 key={preset}
                 type="button"
-                onClick={() => {
-                  setAmountRaw(String(preset));
-                  setError(null);
-                }}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700 transition active:scale-95 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-200"
+                onClick={() => addChip(preset)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-slate-700 transition active:scale-95 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-200"
               >
                 +{formatMoney(preset, effectiveCurrency)}
               </button>
             ))}
           </div>
 
-          {/* Contextual Target Selector */}
           {mode === 'expense' && (
             <div className="grid grid-cols-4 gap-1.5">
               {activeCategories.map((cat) => {
@@ -292,7 +337,7 @@ export function QuickEntryModal({
                     key={preset}
                     type="button"
                     onClick={() => setIncomeName(preset)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                       incomeName === preset
                         ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300'
@@ -306,6 +351,8 @@ export function QuickEntryModal({
                 type="text"
                 value={incomeName}
                 onChange={(e) => setIncomeName(e.target.value)}
+                onFocus={() => setTextFocused(true)}
+                onBlur={() => setTextFocused(false)}
                 placeholder="Fuente del ingreso (ej. Quincena, FIXZ...)"
                 maxLength={60}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
@@ -336,13 +383,12 @@ export function QuickEntryModal({
             </div>
           )}
 
-          {/* Compact Metadata Micro-Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
             {mode !== 'goal' ? (
               <button
                 type="button"
                 onClick={() => setIsFixed((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   isFixed
                     ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                     : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400'
@@ -355,23 +401,21 @@ export function QuickEntryModal({
               <button
                 type="button"
                 onClick={() => setLinkToBudget((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   linkToBudget
                     ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
                     : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400'
                 }`}
               >
                 <Wallet className="h-3 w-3" />
-                <span>
-                  {linkToBudget ? `Del presupuesto (${activePeriodMonth})` : 'Ahorro externo'}
-                </span>
+                <span>{linkToBudget ? `Del presupuesto (${effectivePeriod})` : 'Ahorro externo'}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setShowMetaInputs((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400"
             >
               <Calendar className="h-3 w-3" />
               <span>{date}</span>
@@ -392,6 +436,8 @@ export function QuickEntryModal({
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
+                onFocus={() => setTextFocused(true)}
+                onBlur={() => setTextFocused(false)}
                 placeholder="Nota opcional..."
                 maxLength={100}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
@@ -399,15 +445,16 @@ export function QuickEntryModal({
             </div>
           )}
 
-          {/* Custom In-App Numeric Keypad */}
-          <NumericKeypad
-            value={amountRaw}
-            currency={effectiveCurrency}
-            onChange={(val) => {
-              setAmountRaw(val);
-              setError(null);
-            }}
-          />
+          {/* The in-app keypad hides while a text field has the system keyboard open. */}
+          {!textFocused && (
+            <NumericKeypad
+              value={amountRaw}
+              onChange={(val) => {
+                setAmountRaw(val);
+                setError(null);
+              }}
+            />
+          )}
 
           {error && (
             <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-300">
@@ -425,11 +472,13 @@ export function QuickEntryModal({
                   : 'bg-sky-600 hover:bg-sky-500'
             }`}
           >
-            {mode === 'expense'
-              ? 'Guardar gasto'
-              : mode === 'income'
-                ? 'Guardar ingreso'
-                : 'Abonar a meta'}
+            {isEditing
+              ? 'Guardar cambios'
+              : mode === 'expense'
+                ? 'Guardar gasto'
+                : mode === 'income'
+                  ? 'Guardar ingreso'
+                  : 'Abonar a meta'}
           </button>
         </form>
       </div>

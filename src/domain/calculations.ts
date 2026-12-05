@@ -41,6 +41,9 @@ export interface DashboardTotals {
   byCurrency: Record<Currency, CurrencySummary>;
 }
 
+/** Maximum amount accepted for any single entry (guards layout and precision). */
+export const MAX_AMOUNT = 999_999_999.99;
+
 /** Round monetary values consistently to 2 decimal places. */
 export function roundCurrency(value: number): number {
   const rounded = Math.round((value + Number.EPSILON) * 100) / 100;
@@ -226,14 +229,32 @@ export function validateAmountInput(
     return { ok: false, error: 'Ingresa un monto.' };
   }
 
-  let normalized = compact;
-  if (compact.includes(',') && compact.includes('.')) {
-    normalized = compact.replace(/,/g, '');
-  } else if (/^\d+,\d{1,2}$/.test(compact)) {
-    normalized = compact.replace(',', '.');
+  const lastComma = compact.lastIndexOf(',');
+  const lastDot = compact.lastIndexOf('.');
+  let normalized: string;
+  if (lastComma >= 0 && lastDot >= 0) {
+    // Both separators: the one that appears last is the decimal separator.
+    normalized =
+      lastComma > lastDot
+        ? compact.replace(/\./g, '').replace(',', '.') // 1.500,50
+        : compact.replace(/,/g, ''); // 1,500.50
+  } else if (lastComma >= 0) {
+    const commaCount = (compact.match(/,/g) ?? []).length;
+    normalized =
+      commaCount === 1 && /,\d{1,2}$/.test(compact)
+        ? compact.replace(',', '.') // 250,75
+        : compact.replace(/,/g, ''); // 15,000
+  } else if (lastDot >= 0) {
+    const dotCount = (compact.match(/\./g) ?? []).length;
+    if (dotCount > 1 || /^[1-9]\d{0,2}\.\d{3}$/.test(compact)) {
+      normalized = compact.replace(/\./g, ''); // 15.000 / 1.500.000 (miles)
+    } else {
+      normalized = compact; // 12.5 (decimal)
+    }
   } else {
-    normalized = compact.replace(/,/g, '');
+    normalized = compact;
   }
+  normalized = normalized.replace(/\.$/, '');
 
   if (!/^\d+(\.\d+)?$/.test(normalized)) {
     return { ok: false, error: 'Ingresa un monto numérico válido.' };
@@ -242,6 +263,9 @@ export function validateAmountInput(
   const parsed = roundCurrency(Number(normalized));
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return { ok: false, error: 'El monto debe ser mayor que cero.' };
+  }
+  if (parsed > MAX_AMOUNT) {
+    return { ok: false, error: 'El monto supera el límite permitido.' };
   }
 
   return { ok: true, value: parsed };

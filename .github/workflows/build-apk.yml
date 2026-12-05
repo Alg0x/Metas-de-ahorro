@@ -43,12 +43,28 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Decode persistent signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64 (firma persistente del APK)."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mismetas-release.p12"
+
+      - name: Build signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/mismetas-release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Mis-Metas.apk
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Mis-Metas.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -56,12 +72,17 @@ jobs:
           name: Mis-Metas-Android-APK
           path: Mis-Metas.apk
 
+      - name: Move 'latest' tag to this commit
+        run: |
+          git tag -f latest
+          git push -f origin latest
+
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Mis Metas — Android APK
           body: |
-            Descarga directa de **Mis Metas** (`Mis-Metas.apk`) lista para instalar en Android.
+            Descarga directa de **Mis Metas** (`Mis-Metas.apk`), APK firmado con llave persistente: las próximas versiones se instalan encima sin perder tus datos.
           files: Mis-Metas.apk
           make_latest: true

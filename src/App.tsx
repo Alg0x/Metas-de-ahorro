@@ -15,13 +15,18 @@ import { GoalCard } from './components/GoalCard';
 import { GoalDetailView } from './components/GoalDetailView';
 import { GoalFormModal } from './components/GoalFormModal';
 import { Header } from './components/Header';
-import { QuickEntryModal, type QuickEntryMode } from './components/QuickEntryModal';
+import {
+  QuickEntryModal,
+  type EditingEntry,
+  type QuickEntryMode,
+} from './components/QuickEntryModal';
 import { TransactionModal } from './components/TransactionModal';
+import { useBackHandler } from './hooks/useBackHandler';
 import { useSavingsStore, type GoalInput } from './hooks/useSavingsStore';
 import { useTheme } from './hooks/useTheme';
 import type { YearMonth } from './types/budget';
 import type { Currency, GoalStatus, SavingsGoal, TransactionType } from './types/savings';
-import { exportTextFile } from './utils/fileExport';
+import { exportTextFile, type ExportResult } from './utils/fileExport';
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
@@ -29,6 +34,8 @@ export function App() {
     goals,
     transactions,
     budget,
+    loadNotice,
+    saveFailed,
     createGoal,
     updateGoal,
     setGoalArchived,
@@ -36,8 +43,10 @@ export function App() {
     addTransaction,
     deleteTransaction,
     addIncome,
+    updateIncome,
     deleteIncome,
     addExpense,
+    updateExpense,
     deleteExpense,
     setCategoryLimit,
     cloneMonthFrom,
@@ -67,15 +76,61 @@ export function App() {
     categoryId?: string;
     goalId?: string;
   }>({ isOpen: false, mode: 'expense' });
+  const [editingEntry, setEditingEntry] = useState<EditingEntry | null>(null);
 
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
+    if (loadNotice) setToast(loadNotice);
+  }, [loadNotice]);
+
+  useEffect(() => {
+    if (saveFailed) {
+      setToast('No se pudo guardar: el almacenamiento del dispositivo está lleno.');
+    }
+  }, [saveFailed]);
+
+  useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  const closeQuickModal = () => {
+    setQuickModalState((prev) => ({ ...prev, isOpen: false }));
+    setEditingEntry(null);
+  };
+
+  // Android back button / Escape: close the top-most layer before leaving the app.
+  useBackHandler(() => {
+    if (isBackupModalOpen) {
+      setIsBackupModalOpen(false);
+      return true;
+    }
+    if (quickModalState.isOpen) {
+      closeQuickModal();
+      return true;
+    }
+    if (txModalState.isOpen) {
+      setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null }));
+      return true;
+    }
+    if (isGoalModalOpen) {
+      setIsGoalModalOpen(false);
+      setEditingGoal(null);
+      return true;
+    }
+    if (selectedGoalId) {
+      setSelectedGoalId(null);
+      return true;
+    }
+    if (mainSection === 'goals') {
+      setMainSection('budget');
+      return true;
+    }
+    return false;
+  });
 
   const progressByGoalId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof calculateGoalProgress>>();
@@ -106,9 +161,16 @@ export function App() {
   );
 
   const editingGoalHasMovements = useMemo(
-    () =>
-      editingGoal ? transactions.some((tx) => tx.goalId === editingGoal.id) : false,
+    () => (editingGoal ? transactions.some((tx) => tx.goalId === editingGoal.id) : false),
     [editingGoal, transactions],
+  );
+
+  const budgetEntriesCount = useMemo(
+    () =>
+      budget.incomes.length +
+      budget.expenses.length +
+      transactions.filter((tx) => Boolean(tx.budgetPeriodMonth)).length,
+    [budget, transactions],
   );
 
   const openCreateGoal = () => {
@@ -136,47 +198,65 @@ export function App() {
     setTxModalState({ isOpen: true, goalId, type });
   };
 
-  const handleExportJson = async () => {
-    try {
-      const backup = exportBackup();
-      await exportTextFile(
-        `mis-metas-backup-${getTodayDateString()}.json`,
-        JSON.stringify(backup, null, 2),
-        'application/json',
-      );
-      setToast('Respaldo JSON listo');
-    } catch {
-      setToast('No se pudo exportar el respaldo');
+  const handleDeleteTransaction = (txId: string) => {
+    const res = deleteTransaction(txId);
+    setToast(res.ok ? 'Movimiento eliminado' : res.error);
+  };
+
+  const handleEditEntry = (kind: 'income' | 'expense', id: string) => {
+    if (kind === 'income') {
+      const entry = budget.incomes.find((i) => i.id === id);
+      if (!entry) return;
+      setEditingEntry({ kind: 'income', entry });
+      setQuickModalState({ isOpen: true, mode: 'income' });
+    } else {
+      const entry = budget.expenses.find((e) => e.id === id);
+      if (!entry) return;
+      setEditingEntry({ kind: 'expense', entry });
+      setQuickModalState({ isOpen: true, mode: 'expense' });
     }
   };
 
-  const handleExportGoalsCsv = async () => {
+  const toastForExport = (result: ExportResult, okMessage: string) => {
+    if (result === 'exported') setToast(okMessage);
+  };
+
+  const runExport = async (
+    filename: string,
+    content: string,
+    mime: string,
+    okMessage: string,
+  ) => {
     try {
-      const csv = buildTransactionsCsv(goals, transactions);
-      await exportTextFile(
-        `mis-metas-movimientos-${getTodayDateString()}.csv`,
-        csv,
-        'text/csv;charset=utf-8',
-      );
-      setToast('CSV de metas listo');
+      toastForExport(await exportTextFile(filename, content, mime), okMessage);
     } catch {
-      setToast('No se pudo exportar el CSV');
+      setToast('No se pudo exportar el archivo');
     }
   };
 
-  const handleExportBudgetCsv = async () => {
-    try {
-      const csv = buildBudgetCsv(budget, goals, transactions);
-      await exportTextFile(
-        `mis-metas-presupuesto-${getTodayDateString()}.csv`,
-        csv,
-        'text/csv;charset=utf-8',
-      );
-      setToast('CSV de presupuesto listo');
-    } catch {
-      setToast('No se pudo exportar el CSV');
-    }
-  };
+  const handleExportJson = () =>
+    runExport(
+      `mis-metas-backup-${getTodayDateString()}.json`,
+      JSON.stringify(exportBackup(), null, 2),
+      'application/json',
+      'Respaldo JSON listo',
+    );
+
+  const handleExportGoalsCsv = () =>
+    runExport(
+      `mis-metas-movimientos-${getTodayDateString()}.csv`,
+      buildTransactionsCsv(goals, transactions),
+      'text/csv;charset=utf-8',
+      'CSV de metas listo',
+    );
+
+  const handleExportBudgetCsv = () =>
+    runExport(
+      `mis-metas-presupuesto-${getTodayDateString()}.csv`,
+      buildBudgetCsv(budget, goals, transactions),
+      'text/csv;charset=utf-8',
+      'CSV de presupuesto listo',
+    );
 
   const showBottomNav = !selectedGoal;
 
@@ -188,7 +268,7 @@ export function App() {
         onOpenBackup={() => setIsBackupModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-2xl px-3.5 pb-24 pt-3.5 sm:px-5">
+      <main className="mx-auto max-w-2xl px-3.5 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3.5 sm:px-5">
         {selectedGoal ? (
           <GoalDetailView
             goal={selectedGoal}
@@ -207,10 +287,7 @@ export function App() {
               setToast('Meta eliminada');
             }}
             onQuickTransaction={(type) => handleOpenTransaction(selectedGoal.id, type)}
-            onDeleteTransaction={(txId) => {
-              deleteTransaction(txId);
-              setToast('Movimiento eliminado');
-            }}
+            onDeleteTransaction={handleDeleteTransaction}
           />
         ) : mainSection === 'budget' ? (
           <BudgetView
@@ -221,9 +298,11 @@ export function App() {
             transactions={transactions}
             onChangeMonth={setBudgetMonth}
             onChangeCurrency={setBudgetCurrency}
-            onOpenQuickEntry={(mode, categoryId) =>
-              setQuickModalState({ isOpen: true, mode, categoryId })
-            }
+            onOpenQuickEntry={(mode, categoryId) => {
+              setEditingEntry(null);
+              setQuickModalState({ isOpen: true, mode, categoryId });
+            }}
+            onEditEntry={handleEditEntry}
             onSetCategoryLimit={(month, catId, curr, limit) => {
               setCategoryLimit(month, catId, curr, limit);
               setToast(limit ? 'Tope mensual guardado' : 'Tope eliminado');
@@ -232,8 +311,8 @@ export function App() {
               const count = cloneMonthFrom(fromM, toM);
               setToast(
                 count > 0
-                  ? `Se clonaron ${count} registros fijos`
-                  : 'No había fijos para clonar',
+                  ? `Se trajeron ${count} registros fijos / topes`
+                  : 'No faltaba nada por clonar',
               );
             }}
             onDeleteIncome={(id) => {
@@ -244,10 +323,7 @@ export function App() {
               deleteExpense(id);
               setToast('Gasto eliminado');
             }}
-            onDeleteGoalTx={(id) => {
-              deleteTransaction(id);
-              setToast('Movimiento eliminado');
-            }}
+            onDeleteGoalTx={handleDeleteTransaction}
           />
         ) : goals.length === 0 ? (
           <section className="mt-4 rounded-3xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900/70">
@@ -274,7 +350,7 @@ export function App() {
           <div className="space-y-3.5">
             <DashboardSummary totals={totals} />
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 role="tablist"
                 aria-label="Filtrar metas"
@@ -295,7 +371,7 @@ export function App() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
                         selected
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
@@ -340,7 +416,14 @@ export function App() {
                     goal={goal}
                     progress={progressByGoalId.get(goal.id)!}
                     onSelect={setSelectedGoalId}
-                    onQuickTransaction={handleOpenTransaction}
+                    onQuickTransaction={(goalId, type) => {
+                      if (type === 'deposit') {
+                        setEditingEntry(null);
+                        setQuickModalState({ isOpen: true, mode: 'goal', goalId });
+                      } else {
+                        handleOpenTransaction(goalId, type);
+                      }
+                    }}
                   />
                 ))}
               </div>
@@ -356,41 +439,60 @@ export function App() {
             setSelectedGoalId(null);
             setMainSection(sec);
           }}
-          onQuickAdd={() =>
+          onQuickAdd={() => {
+            setEditingEntry(null);
             setQuickModalState({
               isOpen: true,
               mode: mainSection === 'goals' ? 'goal' : 'expense',
-            })
-          }
+            });
+          }}
         />
       )}
 
       <QuickEntryModal
         isOpen={quickModalState.isOpen}
         initialMode={quickModalState.mode}
+        editing={editingEntry}
         defaultCurrency={budgetCurrency}
         defaultCategoryId={quickModalState.categoryId}
         defaultGoalId={quickModalState.goalId}
         activePeriodMonth={budgetMonth}
         categories={budget.categories}
         goals={goals}
-        onClose={() => setQuickModalState((prev) => ({ ...prev, isOpen: false }))}
+        onClose={closeQuickModal}
         onAddExpense={(input) => {
           addExpense(input);
           setBudgetCurrency(input.currency);
+          if (input.periodMonth) setBudgetMonth(input.periodMonth);
           setToast('Gasto registrado');
         }}
         onAddIncome={(input) => {
           addIncome(input);
           setBudgetCurrency(input.currency);
+          if (input.periodMonth) setBudgetMonth(input.periodMonth);
           setToast('Ingreso registrado');
+        }}
+        onUpdateExpense={(id, input) => {
+          updateExpense(id, input);
+          setBudgetCurrency(input.currency);
+          if (input.periodMonth) setBudgetMonth(input.periodMonth);
+          setToast('Gasto actualizado');
+        }}
+        onUpdateIncome={(id, input) => {
+          updateIncome(id, input);
+          setBudgetCurrency(input.currency);
+          if (input.periodMonth) setBudgetMonth(input.periodMonth);
+          setToast('Ingreso actualizado');
         }}
         onAddGoalDeposit={(input) => {
           const res = addTransaction(input);
           if (res.ok) {
-            setToast(
-              res.newStatus === 'completed' ? '¡Meta completada!' : 'Abono registrado',
-            );
+            const goal = goals.find((g) => g.id === input.goalId);
+            if (input.budgetPeriodMonth) {
+              setBudgetMonth(input.budgetPeriodMonth);
+              if (goal) setBudgetCurrency(goal.currency);
+            }
+            setToast(res.newStatus === 'completed' ? '¡Meta completada!' : 'Abono registrado');
           }
           return res;
         }}
@@ -412,9 +514,7 @@ export function App() {
         goal={txModalGoal}
         progress={txModalGoal ? progressByGoalId.get(txModalGoal.id) ?? null : null}
         initialType={txModalState.type}
-        onClose={() =>
-          setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null }))
-        }
+        onClose={() => setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null }))}
         onSubmit={(input) => {
           const res = addTransaction(input);
           if (res.ok) {
@@ -432,7 +532,7 @@ export function App() {
         isOpen={isBackupModalOpen}
         goalsCount={goals.length}
         transactionsCount={transactions.length}
-        budgetEntriesCount={budget.incomes.length + budget.expenses.length}
+        budgetEntriesCount={budgetEntriesCount}
         onClose={() => setIsBackupModalOpen(false)}
         onExportJson={handleExportJson}
         onExportGoalsCsv={handleExportGoalsCsv}
@@ -449,8 +549,8 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg dark:bg-emerald-500 dark:text-slate-950 ${
-            showBottomNav ? 'bottom-20' : 'bottom-6'
+          className={`pointer-events-none fixed left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-center text-xs font-semibold text-white shadow-lg dark:bg-emerald-500 dark:text-slate-950 ${
+            showBottomNav ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]' : 'bottom-6'
           }`}
         >
           {toast}

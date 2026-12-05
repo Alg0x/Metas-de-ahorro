@@ -2,16 +2,19 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
+export type ExportResult = 'exported' | 'canceled';
+
 /**
  * Export a text file (.json or .csv).
- * On Android Capacitor APK, writes to Cache and opens the native Share/Save sheet.
- * On web browsers, triggers standard Blob download.
+ * On the Android APK it writes to the app cache and opens the native Share/Save sheet.
+ * In browsers it triggers a standard Blob download.
+ * Returns 'canceled' when the user dismisses the native sheet (not an error).
  */
 export async function exportTextFile(
   filename: string,
   content: string,
   mimeType: string,
-): Promise<void> {
+): Promise<ExportResult> {
   if (Capacitor.isNativePlatform()) {
     const written = await Filesystem.writeFile({
       path: filename,
@@ -19,12 +22,18 @@ export async function exportTextFile(
       directory: Directory.Cache,
       encoding: Encoding.UTF8,
     });
-    await Share.share({
-      title: filename,
-      url: written.uri,
-      dialogTitle: 'Guardar o compartir respaldo',
-    });
-    return;
+    try {
+      await Share.share({
+        title: filename,
+        files: [written.uri],
+        dialogTitle: 'Guardar o compartir respaldo',
+      });
+      return 'exported';
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(message)) return 'canceled';
+      throw err;
+    }
   }
 
   const blob = new Blob([content], { type: mimeType });
@@ -36,4 +45,5 @@ export async function exportTextFile(
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+  return 'exported';
 }
