@@ -1,20 +1,16 @@
-import { HardDrive, Moon, Plus, Sun, Target } from 'lucide-react';
+import { HardDrive, Moon, Sun, Target } from 'lucide-react';
 import type { ThemeMode } from '../hooks/useTheme';
 
 interface HeaderProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenBackup: () => void;
-  onOpenNewGoal: () => void;
-  showNewButton: boolean;
 }
 
 export function Header({
   theme,
   onToggleTheme,
   onOpenBackup,
-  onOpenNewGoal,
-  showNewButton,
 }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b1120]/90">
@@ -28,7 +24,7 @@ export function Header({
               Mis Metas
             </h1>
             <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-              Ahorro personal
+              Presupuesto y ahorro local
             </p>
           </div>
         </div>
@@ -54,17 +50,6 @@ export function Header({
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
-
-          {showNewButton && (
-            <button
-              type="button"
-              onClick={onOpenNewGoal}
-              className="hidden h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500 active:scale-[0.98] sm:inline-flex"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Nueva meta</span>
-            </button>
-          )}
         </div>
       </div>
     </header>

@@ -177,11 +177,16 @@ describe('calculations', () => {
       [
         {
           ...makeTx('1', 'goal-1', 'deposit', 5000, '2026-11-27'),
+          budgetPeriodMonth: '2026-11',
           note: 'Quincena, extra',
         },
       ],
     );
-    expect(csv.startsWith('\uFEFFFecha,Meta,Moneda,Tipo,Monto,Nota\n')).toBe(true);
-    expect(csv).toContain('"Carro ""Corolla"", 2020",DOP,Abono,5000.00,"Quincena, extra"');
+    expect(csv.startsWith('\uFEFFFecha,Meta,Moneda,Tipo,Monto,MesPresupuesto,Nota\n')).toBe(
+      true,
+    );
+    expect(csv).toContain(
+      '"Carro ""Corolla"", 2020",DOP,Abono,5000.00,2026-11,"Quincena, extra"',
+    );
   });
 });

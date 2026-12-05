@@ -1,59 +1,73 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PiggyBank, Plus } from 'lucide-react';
+import { getCurrentYearMonth } from './domain/budgetCalculations';
 import {
   calculateDashboardTotals,
   calculateGoalProgress,
   getTodayDateString,
 } from './domain/calculations';
-import { buildTransactionsCsv } from './domain/exportCsv';
+import { buildBudgetCsv, buildTransactionsCsv } from './domain/exportCsv';
 import { BackupModal } from './components/BackupModal';
+import { BottomNav, type MainSection } from './components/BottomNav';
+import { BudgetView } from './components/BudgetView';
 import { DashboardSummary } from './components/DashboardSummary';
 import { GoalCard } from './components/GoalCard';
 import { GoalDetailView } from './components/GoalDetailView';
 import { GoalFormModal } from './components/GoalFormModal';
 import { Header } from './components/Header';
+import { QuickEntryModal, type QuickEntryMode } from './components/QuickEntryModal';
 import { TransactionModal } from './components/TransactionModal';
 import { useSavingsStore, type GoalInput } from './hooks/useSavingsStore';
 import { useTheme } from './hooks/useTheme';
-import type { GoalStatus, SavingsGoal, TransactionType } from './types/savings';
-
-function downloadTextFile(filename: string, content: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
+import type { YearMonth } from './types/budget';
+import type { Currency, GoalStatus, SavingsGoal, TransactionType } from './types/savings';
+import { exportTextFile } from './utils/fileExport';
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const {
     goals,
     transactions,
+    budget,
     createGoal,
     updateGoal,
     setGoalArchived,
     deleteGoal,
     addTransaction,
     deleteTransaction,
+    addIncome,
+    deleteIncome,
+    addExpense,
+    deleteExpense,
+    setCategoryLimit,
+    cloneMonthFrom,
     exportBackup,
     parseBackup,
     importData,
   } = useSavingsStore();
 
+  const [mainSection, setMainSection] = useState<MainSection>('budget');
+  const [budgetMonth, setBudgetMonth] = useState<YearMonth>(getCurrentYearMonth);
+  const [budgetCurrency, setBudgetCurrency] = useState<Currency>('DOP');
+
   const [activeTab, setActiveTab] = useState<GoalStatus>('active');
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+
   const [txModalState, setTxModalState] = useState<{
     isOpen: boolean;
     goalId: string | null;
     type: TransactionType;
   }>({ isOpen: false, goalId: null, type: 'deposit' });
+
+  const [quickModalState, setQuickModalState] = useState<{
+    isOpen: boolean;
+    mode: QuickEntryMode;
+    categoryId?: string;
+    goalId?: string;
+  }>({ isOpen: false, mode: 'expense' });
+
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -91,6 +105,12 @@ export function App() {
     [goals, txModalState.goalId],
   );
 
+  const editingGoalHasMovements = useMemo(
+    () =>
+      editingGoal ? transactions.some((tx) => tx.goalId === editingGoal.id) : false,
+    [editingGoal, transactions],
+  );
+
   const openCreateGoal = () => {
     setEditingGoal(null);
     setIsGoalModalOpen(true);
@@ -116,25 +136,49 @@ export function App() {
     setTxModalState({ isOpen: true, goalId, type });
   };
 
-  const handleExportJson = () => {
-    const backup = exportBackup();
-    downloadTextFile(
-      `mis-metas-backup-${getTodayDateString()}.json`,
-      JSON.stringify(backup, null, 2),
-      'application/json',
-    );
-    setToast('Respaldo JSON descargado');
+  const handleExportJson = async () => {
+    try {
+      const backup = exportBackup();
+      await exportTextFile(
+        `mis-metas-backup-${getTodayDateString()}.json`,
+        JSON.stringify(backup, null, 2),
+        'application/json',
+      );
+      setToast('Respaldo JSON listo');
+    } catch {
+      setToast('No se pudo exportar el respaldo');
+    }
   };
 
-  const handleExportCsv = () => {
-    const csv = buildTransactionsCsv(goals, transactions);
-    downloadTextFile(
-      `mis-metas-movimientos-${getTodayDateString()}.csv`,
-      csv,
-      'text/csv;charset=utf-8',
-    );
-    setToast('Historial CSV exportado');
+  const handleExportGoalsCsv = async () => {
+    try {
+      const csv = buildTransactionsCsv(goals, transactions);
+      await exportTextFile(
+        `mis-metas-movimientos-${getTodayDateString()}.csv`,
+        csv,
+        'text/csv;charset=utf-8',
+      );
+      setToast('CSV de metas listo');
+    } catch {
+      setToast('No se pudo exportar el CSV');
+    }
   };
+
+  const handleExportBudgetCsv = async () => {
+    try {
+      const csv = buildBudgetCsv(budget, goals, transactions);
+      await exportTextFile(
+        `mis-metas-presupuesto-${getTodayDateString()}.csv`,
+        csv,
+        'text/csv;charset=utf-8',
+      );
+      setToast('CSV de presupuesto listo');
+    } catch {
+      setToast('No se pudo exportar el CSV');
+    }
+  };
+
+  const showBottomNav = !selectedGoal;
 
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 dark:bg-[#0b1120] dark:text-slate-100">
@@ -142,11 +186,9 @@ export function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         onOpenBackup={() => setIsBackupModalOpen(true)}
-        onOpenNewGoal={openCreateGoal}
-        showNewButton={!selectedGoal}
       />
 
-      <main className="mx-auto max-w-2xl px-3.5 pb-20 pt-3.5 sm:px-5">
+      <main className="mx-auto max-w-2xl px-3.5 pb-24 pt-3.5 sm:px-5">
         {selectedGoal ? (
           <GoalDetailView
             goal={selectedGoal}
@@ -170,24 +212,61 @@ export function App() {
               setToast('Movimiento eliminado');
             }}
           />
+        ) : mainSection === 'budget' ? (
+          <BudgetView
+            month={budgetMonth}
+            currency={budgetCurrency}
+            budget={budget}
+            goals={goals}
+            transactions={transactions}
+            onChangeMonth={setBudgetMonth}
+            onChangeCurrency={setBudgetCurrency}
+            onOpenQuickEntry={(mode, categoryId) =>
+              setQuickModalState({ isOpen: true, mode, categoryId })
+            }
+            onSetCategoryLimit={(month, catId, curr, limit) => {
+              setCategoryLimit(month, catId, curr, limit);
+              setToast(limit ? 'Tope mensual guardado' : 'Tope eliminado');
+            }}
+            onCloneMonth={(fromM, toM) => {
+              const count = cloneMonthFrom(fromM, toM);
+              setToast(
+                count > 0
+                  ? `Se clonaron ${count} registros fijos`
+                  : 'No había fijos para clonar',
+              );
+            }}
+            onDeleteIncome={(id) => {
+              deleteIncome(id);
+              setToast('Ingreso eliminado');
+            }}
+            onDeleteExpense={(id) => {
+              deleteExpense(id);
+              setToast('Gasto eliminado');
+            }}
+            onDeleteGoalTx={(id) => {
+              deleteTransaction(id);
+              setToast('Movimiento eliminado');
+            }}
+          />
         ) : goals.length === 0 ? (
-          <section className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900/70">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <PiggyBank className="h-8 w-8" />
+          <section className="mt-4 rounded-3xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900/70">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <PiggyBank className="h-7 w-7" />
             </div>
-            <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">
+            <h2 className="mt-3 text-lg font-extrabold text-slate-900 dark:text-white">
               Empieza tu primera meta de ahorro
             </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-slate-400">
-              Registra qué quieres conseguir —un carro, un fondo de emergencia o un equipo—,
-              anota cada abono o retiro y mira tu barra avanzar en segundos.
+            <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
+              Registra qué quieres conseguir —una MacBook, un carro o tu fondo de
+              emergencia— y conéctalo directo con tu presupuesto mensual.
             </p>
             <button
               type="button"
               onClick={openCreateGoal}
-              className="mt-6 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-emerald-600 px-6 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition hover:bg-emerald-500 active:scale-[0.98]"
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-emerald-600 px-5 text-xs font-bold text-white shadow-md shadow-emerald-600/25 transition hover:bg-emerald-500 active:scale-[0.98] sm:text-sm"
             >
-              <Plus className="h-5 w-5" />
+              <Plus className="h-4.5 w-4.5" />
               <span>Crear nueva meta de ahorro</span>
             </button>
           </section>
@@ -216,7 +295,7 @@ export function App() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         selected
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
@@ -236,10 +315,19 @@ export function App() {
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={openCreateGoal}
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 active:scale-95"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Nueva meta</span>
+              </button>
             </div>
 
             {filteredGoals.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-4 py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-4 py-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400 sm:text-sm">
                 {activeTab === 'active' && 'No tienes metas activas ahora mismo.'}
                 {activeTab === 'completed' && 'Todavía no has completado ninguna meta.'}
                 {activeTab === 'archived' && 'No tienes metas archivadas.'}
@@ -261,20 +349,57 @@ export function App() {
         )}
       </main>
 
-      {!selectedGoal && goals.length > 0 && (
-        <button
-          type="button"
-          onClick={openCreateGoal}
-          className="fixed bottom-5 right-5 z-20 inline-flex h-13 items-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-lg shadow-emerald-600/30 transition hover:bg-emerald-500 active:scale-[0.97] sm:hidden"
-        >
-          <Plus className="h-5 w-5" />
-          <span>Nueva meta</span>
-        </button>
+      {showBottomNav && (
+        <BottomNav
+          activeSection={mainSection}
+          onSelectSection={(sec) => {
+            setSelectedGoalId(null);
+            setMainSection(sec);
+          }}
+          onQuickAdd={() =>
+            setQuickModalState({
+              isOpen: true,
+              mode: mainSection === 'goals' ? 'goal' : 'expense',
+            })
+          }
+        />
       )}
+
+      <QuickEntryModal
+        isOpen={quickModalState.isOpen}
+        initialMode={quickModalState.mode}
+        defaultCurrency={budgetCurrency}
+        defaultCategoryId={quickModalState.categoryId}
+        defaultGoalId={quickModalState.goalId}
+        activePeriodMonth={budgetMonth}
+        categories={budget.categories}
+        goals={goals}
+        onClose={() => setQuickModalState((prev) => ({ ...prev, isOpen: false }))}
+        onAddExpense={(input) => {
+          addExpense(input);
+          setBudgetCurrency(input.currency);
+          setToast('Gasto registrado');
+        }}
+        onAddIncome={(input) => {
+          addIncome(input);
+          setBudgetCurrency(input.currency);
+          setToast('Ingreso registrado');
+        }}
+        onAddGoalDeposit={(input) => {
+          const res = addTransaction(input);
+          if (res.ok) {
+            setToast(
+              res.newStatus === 'completed' ? '¡Meta completada!' : 'Abono registrado',
+            );
+          }
+          return res;
+        }}
+      />
 
       <GoalFormModal
         isOpen={isGoalModalOpen}
         editingGoal={editingGoal}
+        hasMovements={editingGoalHasMovements}
         onClose={() => {
           setIsGoalModalOpen(false);
           setEditingGoal(null);
@@ -307,9 +432,11 @@ export function App() {
         isOpen={isBackupModalOpen}
         goalsCount={goals.length}
         transactionsCount={transactions.length}
+        budgetEntriesCount={budget.incomes.length + budget.expenses.length}
         onClose={() => setIsBackupModalOpen(false)}
         onExportJson={handleExportJson}
-        onExportCsv={handleExportCsv}
+        onExportGoalsCsv={handleExportGoalsCsv}
+        onExportBudgetCsv={handleExportBudgetCsv}
         onParseBackup={parseBackup}
         onConfirmImport={(nextData) => {
           importData(nextData);
@@ -322,7 +449,9 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg dark:bg-emerald-500 dark:text-slate-950"
+          className={`fixed left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg dark:bg-emerald-500 dark:text-slate-950 ${
+            showBottomNav ? 'bottom-20' : 'bottom-6'
+          }`}
         >
           {toast}
         </div>

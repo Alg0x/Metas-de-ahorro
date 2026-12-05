@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDownLeft, ArrowUpRight, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Wallet, X } from 'lucide-react';
+import { deriveYearMonthFromDate } from '../domain/budgetCalculations';
 import {
   formatMoney,
   getTodayDateString,
@@ -17,7 +18,7 @@ interface TransactionModalProps {
   onClose: () => void;
   onSubmit: (
     input: TransactionInput,
-  ) => { ok: true; newStatus: GoalStatus } | { ok: false; error: string };
+  ) => { ok: true; newStatus: GoalStatus; txId: string } | { ok: false; error: string };
 }
 
 const NOTE_SUGGESTIONS = ['Quincena', 'Trabajo FIXZ', 'Extra', 'Emergencia'];
@@ -34,6 +35,7 @@ export function TransactionModal({
   const [amountRaw, setAmountRaw] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayDateString());
+  const [linkToBudget, setLinkToBudget] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export function TransactionModal({
     setAmountRaw('');
     setNote('');
     setDate(getTodayDateString());
+    setLinkToBudget(true);
     setError(null);
   }, [isOpen, initialType, goal?.id]);
 
@@ -58,12 +61,14 @@ export function TransactionModal({
       return;
     }
 
+    const effectiveDate = date || getTodayDateString();
     const result = onSubmit({
       goalId: goal.id,
       type,
       amount: parsed.value,
       note: note.trim() || undefined,
-      date: date || getTodayDateString(),
+      date: effectiveDate,
+      budgetPeriodMonth: linkToBudget ? deriveYearMonthFromDate(effectiveDate) : undefined,
     });
 
     if (!result.ok) {
@@ -267,6 +272,22 @@ export function TransactionModal({
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setLinkToBudget((prev) => !prev)}
+            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              linkToBudget
+                ? 'border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Wallet className="h-3.5 w-3.5" />
+              Reflejar en presupuesto del mes
+            </span>
+            <span>{linkToBudget ? 'Sí' : 'No'}</span>
+          </button>
 
           {error && (
             <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-300">

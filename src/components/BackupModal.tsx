@@ -1,31 +1,35 @@
 import { useState, type ChangeEvent } from 'react';
 import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
 import type { BackupParseResult } from '../storage/repository';
-import type { SavingsData } from '../types/savings';
+import type { AppStateV2 } from '../types/savings';
 
 interface BackupModalProps {
   isOpen: boolean;
   goalsCount: number;
   transactionsCount: number;
+  budgetEntriesCount: number;
   onClose: () => void;
   onExportJson: () => void;
-  onExportCsv: () => void;
+  onExportGoalsCsv: () => void;
+  onExportBudgetCsv: () => void;
   onParseBackup: (raw: unknown) => BackupParseResult;
-  onConfirmImport: (data: SavingsData) => void;
+  onConfirmImport: (data: AppStateV2) => void;
 }
 
 export function BackupModal({
   isOpen,
   goalsCount,
   transactionsCount,
+  budgetEntriesCount,
   onClose,
   onExportJson,
-  onExportCsv,
+  onExportGoalsCsv,
+  onExportBudgetCsv,
   onParseBackup,
   onConfirmImport,
 }: BackupModalProps) {
   const [importError, setImportError] = useState<string | null>(null);
-  const [pendingData, setPendingData] = useState<SavingsData | null>(null);
+  const [pendingData, setPendingData] = useState<AppStateV2 | null>(null);
 
   if (!isOpen) return null;
 
@@ -69,77 +73,96 @@ export function BackupModal({
         className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden" />
+
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2
               id="backup-modal-title"
-              className="text-lg font-bold text-slate-900 dark:text-white"
+              className="text-base font-bold text-slate-900 dark:text-white sm:text-lg"
             >
               Respaldo y datos locales
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {goalsCount} {goalsCount === 1 ? 'meta' : 'metas'} · {transactionsCount}{' '}
-              {transactionsCount === 1 ? 'movimiento' : 'movimientos'} guardados aquí
+              {goalsCount} metas · {transactionsCount} mov. metas · {budgetEntriesCount} reg.
+              presupuesto
             </p>
           </div>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Cerrar"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
-        <div className="mt-4 space-y-2.5">
+        <div className="mt-4 space-y-2">
           <button
             type="button"
             onClick={onExportJson}
-            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
+            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <Download className="h-5 w-5" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Download className="h-4.5 w-4.5" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                Exportar respaldo (.json)
+              <p className="text-xs font-bold text-slate-900 dark:text-white sm:text-sm">
+                Exportar respaldo completo (.json)
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Guarda una copia completa para moverla a tu teléfono o PC.
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Guarda metas y presupuesto para compartir o restaurar.
               </p>
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={onExportCsv}
-            disabled={transactionsCount === 0}
-            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-              <FileSpreadsheet className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                Exportar movimientos (.csv)
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Abre tu historial completo en Excel o LibreOffice Calc.
-              </p>
-            </div>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onExportBudgetCsv}
+              disabled={budgetEntriesCount === 0 && transactionsCount === 0}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
+            >
+              <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-sky-500" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                  CSV Presupuesto
+                </p>
+                <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                  Ingresos y gastos
+                </p>
+              </div>
+            </button>
 
-          <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400">
-              <Upload className="h-5 w-5" />
+            <button
+              type="button"
+              onClick={onExportGoalsCsv}
+              disabled={transactionsCount === 0}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
+            >
+              <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-emerald-500" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                  CSV Metas
+                </p>
+                <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                  Abonos y retiros
+                </p>
+              </div>
+            </button>
+          </div>
+
+          <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400">
+              <Upload className="h-4.5 w-4.5" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+              <p className="text-xs font-bold text-slate-900 dark:text-white sm:text-sm">
                 Importar respaldo (.json)
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Restaura metas y movimientos desde otro dispositivo.
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Compatible con respaldos v1 y v2.
               </p>
             </div>
             <input
@@ -160,9 +183,10 @@ export function BackupModal({
         {pendingData && (
           <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5">
             <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
-              Listo para importar: {pendingData.goals.length} metas y{' '}
-              {pendingData.transactions.length} movimientos. Esto reemplazará los datos
-              actuales en este navegador.
+              Listo para importar: {pendingData.goals.length} metas,{' '}
+              {pendingData.transactions.length} movimientos de metas y{' '}
+              {pendingData.budget.incomes.length + pendingData.budget.expenses.length}{' '}
+              registros de presupuesto. Reemplazará los datos actuales.
             </p>
             <div className="mt-2.5 flex gap-2">
               <button

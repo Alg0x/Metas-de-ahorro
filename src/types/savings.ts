@@ -1,3 +1,5 @@
+import type { BudgetData } from './budget';
+
 export type Currency = 'DOP' | 'USD';
 
 export type GoalStatus = 'active' | 'completed' | 'archived';
@@ -37,6 +39,8 @@ export interface SavingsTransaction {
   note?: string;
   date: string;
   createdAt: string;
+  /** Optional 'YYYY-MM' budget period linked to this savings transaction. */
+  budgetPeriodMonth?: string;
 }
 
 export interface SavingsData {
@@ -44,11 +48,26 @@ export interface SavingsData {
   transactions: SavingsTransaction[];
 }
 
+export interface AppStateV2 {
+  version: 2;
+  goals: SavingsGoal[];
+  transactions: SavingsTransaction[];
+  budget: BudgetData;
+}
+
 export interface AppBackupV1 {
   version: 1;
   exportedAt: string;
   goals: SavingsGoal[];
   transactions: SavingsTransaction[];
+}
+
+export interface AppBackupV2 {
+  version: 2;
+  exportedAt: string;
+  goals: SavingsGoal[];
+  transactions: SavingsTransaction[];
+  budget: BudgetData;
 }
 
 export interface CategoryMeta {

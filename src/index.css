@@ -10,6 +10,7 @@
 
   body {
     min-height: 100dvh;
+    font-variant-numeric: tabular-nums;
     padding-bottom: env(safe-area-inset-bottom);
   }
 }

@@ -16,6 +16,7 @@ import { CategoryIcon } from './CategoryIcon';
 interface GoalFormModalProps {
   isOpen: boolean;
   editingGoal: SavingsGoal | null;
+  hasMovements?: boolean;
   onClose: () => void;
   onSubmit: (payload: GoalInput) => void;
 }
@@ -23,6 +24,7 @@ interface GoalFormModalProps {
 export function GoalFormModal({
   isOpen,
   editingGoal,
+  hasMovements = false,
   onClose,
   onSubmit,
 }: GoalFormModalProps) {
@@ -188,8 +190,9 @@ export function GoalFormModal({
               <select
                 id="goal-currency"
                 value={currency}
+                disabled={Boolean(editingGoal && hasMovements)}
                 onChange={(e) => setCurrency(e.target.value as Currency)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
                 <option value="DOP">RD$ (Pesos)</option>
                 <option value="USD">US$ (Dólares)</option>

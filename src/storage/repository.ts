@@ -1,4 +1,4 @@
-import type { AppBackupV1, SavingsData } from '../types/savings';
+import type { AppBackupV2, AppStateV2 } from '../types/savings';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -6,12 +6,12 @@ export interface StorageLike {
 }
 
 export type BackupParseResult =
-  | { ok: true; data: SavingsData }
+  | { ok: true; data: AppStateV2 }
   | { ok: false; error: string };
 
 export interface SavingsRepository {
-  loadAll(): SavingsData;
-  saveAll(data: SavingsData): void;
-  exportBackup(data: SavingsData): AppBackupV1;
+  loadAll(): AppStateV2;
+  saveAll(data: AppStateV2): void;
+  exportBackup(data: AppStateV2): AppBackupV2;
   parseAndValidateBackup(raw: unknown): BackupParseResult;
 }
