@@ -100,7 +100,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Mis Metas v${{ steps.meta.outputs.version }} (Build #${{ github.run_number }})
+          name: "Mis Metas v${{ steps.meta.outputs.version }} (Build #${{ github.run_number }})"
           body: |
             Descarga directa de **Mis Metas v${{ steps.meta.outputs.version }}** (`Mis-Metas.apk`), APK firmado con llave persistente: las próximas versiones se instalan encima sin perder tus datos.
 
