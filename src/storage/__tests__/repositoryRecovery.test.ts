@@ -140,4 +140,29 @@ describe('repository recovery and safety nets', () => {
     new LocalStorageRepository(storage).loadAll();
     expect(storage.getItem(STORAGE_KEY_V2)).toBe(raw);
   });
+
+  it('persists custom envelopes with note, new icons, and allows zero active envelopes', () => {
+    const storage = new MemoryStorage();
+    const repo = new LocalStorageRepository(storage);
+    const customState = createEmptyAppState();
+    customState.budget.categories = [
+      {
+        id: 'mascota-1',
+        name: 'Mascota',
+        icon: 'paw',
+        color: 'emerald',
+        note: 'Comida y veterinario',
+      },
+    ];
+    repo.saveAll(customState);
+    const loaded = repo.loadAll();
+    expect(loaded.budget.categories).toHaveLength(1);
+    expect(loaded.budget.categories[0].note).toBe('Comida y veterinario');
+    expect(loaded.budget.categories[0].icon).toBe('paw');
+
+    // Removing all envelopes stays empty instead of re-seeding defaults.
+    customState.budget.categories = [];
+    repo.saveAll(customState);
+    expect(repo.loadAll().budget.categories).toHaveLength(0);
+  });
 });

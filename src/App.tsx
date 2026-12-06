@@ -11,6 +11,7 @@ import { BackupModal } from './components/BackupModal';
 import { BottomNav, type MainSection } from './components/BottomNav';
 import { BudgetView } from './components/BudgetView';
 import { DashboardSummary } from './components/DashboardSummary';
+import { EnvelopeFormModal } from './components/EnvelopeFormModal';
 import { GoalCard } from './components/GoalCard';
 import { GoalDetailView } from './components/GoalDetailView';
 import { GoalFormModal } from './components/GoalFormModal';
@@ -22,9 +23,9 @@ import {
 } from './components/QuickEntryModal';
 import { TransactionModal } from './components/TransactionModal';
 import { useBackHandler } from './hooks/useBackHandler';
-import { useSavingsStore, type GoalInput } from './hooks/useSavingsStore';
+import { useSavingsStore, type ExpenseCategoryInput, type GoalInput } from './hooks/useSavingsStore';
 import { useTheme } from './hooks/useTheme';
-import type { YearMonth } from './types/budget';
+import type { ExpenseCategory, YearMonth } from './types/budget';
 import type { Currency, GoalStatus, SavingsGoal, TransactionType } from './types/savings';
 import { exportTextFile, type ExportResult } from './utils/fileExport';
 
@@ -48,7 +49,9 @@ export function App() {
     addExpense,
     updateExpense,
     deleteExpense,
-    setCategoryLimit,
+    createCategory,
+    updateCategory,
+    removeCategory,
     cloneMonthFrom,
     exportBackup,
     parseBackup,
@@ -77,6 +80,11 @@ export function App() {
     goalId?: string;
   }>({ isOpen: false, mode: 'expense' });
   const [editingEntry, setEditingEntry] = useState<EditingEntry | null>(null);
+  const [envelopeModalState, setEnvelopeModalState] = useState<{
+    isOpen: boolean;
+    category: ExpenseCategory | null;
+    currentLimit: number | null;
+  }>({ isOpen: false, category: null, currentLimit: null });
 
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -106,6 +114,10 @@ export function App() {
   useBackHandler(() => {
     if (isBackupModalOpen) {
       setIsBackupModalOpen(false);
+      return true;
+    }
+    if (envelopeModalState.isOpen) {
+      setEnvelopeModalState({ isOpen: false, category: null, currentLimit: null });
       return true;
     }
     if (quickModalState.isOpen) {
@@ -172,6 +184,34 @@ export function App() {
       transactions.filter((tx) => Boolean(tx.budgetPeriodMonth)).length,
     [budget, transactions],
   );
+
+  const editingEnvelopeHasExpenses = useMemo(
+    () =>
+      envelopeModalState.category
+        ? budget.expenses.some((e) => e.categoryId === envelopeModalState.category!.id)
+        : false,
+    [envelopeModalState.category, budget.expenses],
+  );
+
+  const handleEnvelopeSubmit = (payload: ExpenseCategoryInput, limitAmount: number | null) => {
+    const limitCtx = { month: budgetMonth, currency: budgetCurrency, limitAmount };
+    if (envelopeModalState.category) {
+      updateCategory(envelopeModalState.category.id, payload, limitCtx);
+      setToast('Sobre actualizado');
+    } else {
+      createCategory(payload, limitCtx);
+      setToast('Nuevo sobre creado');
+    }
+  };
+
+  const handleEnvelopeRemove = (categoryId: string) => {
+    const res = removeCategory(categoryId);
+    setToast(
+      res.mode === 'archived'
+        ? 'Sobre ocultado (se conservó tu historial)'
+        : 'Sobre eliminado',
+    );
+  };
 
   const openCreateGoal = () => {
     setEditingGoal(null);
@@ -303,10 +343,12 @@ export function App() {
               setQuickModalState({ isOpen: true, mode, categoryId });
             }}
             onEditEntry={handleEditEntry}
-            onSetCategoryLimit={(month, catId, curr, limit) => {
-              setCategoryLimit(month, catId, curr, limit);
-              setToast(limit ? 'Tope mensual guardado' : 'Tope eliminado');
-            }}
+            onCreateEnvelope={() =>
+              setEnvelopeModalState({ isOpen: true, category: null, currentLimit: null })
+            }
+            onEditEnvelope={(category, currentLimit) =>
+              setEnvelopeModalState({ isOpen: true, category, currentLimit })
+            }
             onCloneMonth={(fromM, toM) => {
               const count = cloneMonthFrom(fromM, toM);
               setToast(
@@ -496,6 +538,20 @@ export function App() {
           }
           return res;
         }}
+      />
+
+      <EnvelopeFormModal
+        isOpen={envelopeModalState.isOpen}
+        editingCategory={envelopeModalState.category}
+        currentLimit={envelopeModalState.currentLimit}
+        hasExpenses={editingEnvelopeHasExpenses}
+        month={budgetMonth}
+        currency={budgetCurrency}
+        onClose={() =>
+          setEnvelopeModalState({ isOpen: false, category: null, currentLimit: null })
+        }
+        onSubmit={handleEnvelopeSubmit}
+        onRemove={handleEnvelopeRemove}
       />
 
       <GoalFormModal

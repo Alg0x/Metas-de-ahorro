@@ -71,6 +71,14 @@ export function QuickEntryModal({
 }: QuickEntryModalProps) {
   const activeGoals = goals.filter((g) => g.status !== 'archived');
   const activeCategories = categories.filter((c) => !c.isArchived);
+  const editingExpenseCatId = editing?.kind === 'expense' ? editing.entry.categoryId : null;
+  const selectableCategories =
+    editingExpenseCatId && !activeCategories.some((c) => c.id === editingExpenseCatId)
+      ? [
+          ...activeCategories,
+          ...categories.filter((c) => c.id === editingExpenseCatId),
+        ]
+      : activeCategories;
 
   const [mode, setMode] = useState<QuickEntryMode>(initialMode);
   const [currency, setCurrency] = useState<Currency>(defaultCurrency);
@@ -306,27 +314,33 @@ export function QuickEntryModal({
           </div>
 
           {mode === 'expense' && (
-            <div className="grid grid-cols-4 gap-1.5">
-              {activeCategories.map((cat) => {
-                const selected = cat.id === categoryId;
-                const token = GOAL_COLOR_TOKENS[cat.color];
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategoryId(cat.id)}
-                    className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-semibold transition ${
-                      selected
-                        ? `border-emerald-500 ${token.iconBg} text-slate-900 dark:text-white`
-                        : 'border-slate-200 bg-slate-50/70 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'
-                    }`}
-                  >
-                    <BudgetCategoryIcon icon={cat.icon} className={`h-4 w-4 ${token.iconText}`} />
-                    <span className="w-full truncate text-center">{cat.name}</span>
-                  </button>
-                );
-              })}
-            </div>
+            selectableCategories.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-300 p-3 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                No tienes sobres de gasto activos. Crea uno primero en <strong>Presupuesto → + Sobre</strong>.
+              </p>
+            ) : (
+              <div className="grid grid-cols-4 gap-1.5">
+                {selectableCategories.map((cat) => {
+                  const selected = cat.id === categoryId;
+                  const token = GOAL_COLOR_TOKENS[cat.color];
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCategoryId(cat.id)}
+                      className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-semibold transition ${
+                        selected
+                          ? `border-emerald-500 ${token.iconBg} text-slate-900 dark:text-white`
+                          : 'border-slate-200 bg-slate-50/70 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'
+                      }`}
+                    >
+                      <BudgetCategoryIcon icon={cat.icon} className={`h-4 w-4 ${token.iconText}`} />
+                      <span className="w-full truncate text-center">{cat.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )
           )}
 
           {mode === 'income' && (

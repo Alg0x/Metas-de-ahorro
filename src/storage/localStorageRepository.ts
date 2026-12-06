@@ -1,8 +1,8 @@
 import { YEAR_MONTH_REGEX } from '../domain/budgetCalculations';
 import { calculateGoalBalance, deriveGoalStatusAfterBalance } from '../domain/calculations';
 import {
+  BUDGET_CATEGORY_ICONS,
   createEmptyBudgetData,
-  DEFAULT_EXPENSE_CATEGORIES,
   type BudgetCategoryIcon,
   type BudgetData,
   type BudgetPeriod,
@@ -38,16 +38,7 @@ const VALID_STATUSES = new Set<GoalStatus>(['active', 'completed', 'archived']);
 const VALID_TX_TYPES = new Set<TransactionType>(['deposit', 'withdrawal']);
 const VALID_CATEGORIES = new Set<GoalCategory>(GOAL_CATEGORIES.map((c) => c.id));
 const VALID_COLORS = new Set<GoalColor>(Object.keys(GOAL_COLOR_TOKENS) as GoalColor[]);
-const VALID_BUDGET_ICONS = new Set<BudgetCategoryIcon>([
-  'home',
-  'utensils',
-  'car',
-  'zap',
-  'heart',
-  'graduation',
-  'gamepad',
-  'shopping',
-]);
+const VALID_BUDGET_ICONS = new Set<BudgetCategoryIcon>(BUDGET_CATEGORY_ICONS.map((i) => i.id));
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -101,6 +92,7 @@ function isValidExpenseCategory(value: unknown): value is ExpenseCategory {
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.name)) return false;
   if (!VALID_BUDGET_ICONS.has(value.icon as BudgetCategoryIcon)) return false;
   if (!VALID_COLORS.has(value.color as GoalColor)) return false;
+  if (value.note !== undefined && typeof value.note !== 'string') return false;
   if (value.isArchived !== undefined && typeof value.isArchived !== 'boolean') return false;
   return true;
 }
@@ -193,15 +185,6 @@ function validateBudgetData(
     }
     categoryIds.add(item.id);
     categories.push(item);
-  }
-
-  // Guarantee at least one active category so new expenses are never hidden.
-  if (!categories.some((c) => !c.isArchived)) {
-    for (const def of DEFAULT_EXPENSE_CATEGORIES) {
-      if (categoryIds.has(def.id)) continue;
-      categories.push({ ...def });
-      categoryIds.add(def.id);
-    }
   }
 
   const periods: BudgetPeriod[] = [];

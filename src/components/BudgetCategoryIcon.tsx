@@ -1,9 +1,13 @@
 import {
+  Briefcase,
   Car,
+  CreditCard,
   Gamepad2,
   GraduationCap,
   Heart,
   Home,
+  PawPrint,
+  Plane,
   ShoppingBag,
   Utensils,
   Zap,
@@ -34,6 +38,14 @@ export function BudgetCategoryIcon({
       return <GraduationCap className={className} />;
     case 'gamepad':
       return <Gamepad2 className={className} />;
+    case 'briefcase':
+      return <Briefcase className={className} />;
+    case 'paw':
+      return <PawPrint className={className} />;
+    case 'plane':
+      return <Plane className={className} />;
+    case 'credit-card':
+      return <CreditCard className={className} />;
     case 'shopping':
     default:
       return <ShoppingBag className={className} />;

@@ -15,7 +15,14 @@ import {
   STORAGE_KEY_V2,
 } from '../storage/localStorageRepository';
 import type { BackupParseResult, SavingsRepository } from '../storage/repository';
-import type { ExpenseEntry, IncomeSource, YearMonth } from '../types/budget';
+import type {
+  BudgetCategoryIcon,
+  BudgetPeriod,
+  ExpenseCategory,
+  ExpenseEntry,
+  IncomeSource,
+  YearMonth,
+} from '../types/budget';
 import type {
   AppBackupV2,
   AppStateV2,
@@ -67,11 +74,47 @@ export interface ExpenseInput {
   note?: string;
 }
 
+export interface ExpenseCategoryInput {
+  name: string;
+  icon: BudgetCategoryIcon;
+  color: GoalColor;
+  note?: string;
+}
+
+export interface CategoryLimitContext {
+  month: YearMonth;
+  currency: Currency;
+  limitAmount: number | null;
+}
+
 export type AddTransactionResult =
   | { ok: true; newStatus: GoalStatus; txId: string }
   | { ok: false; error: string };
 
 export type SimpleResult = { ok: true } | { ok: false; error: string };
+
+function upsertPeriodLimit(
+  periods: readonly BudgetPeriod[],
+  month: YearMonth,
+  categoryId: string,
+  currency: Currency,
+  limitAmount: number | null,
+): BudgetPeriod[] {
+  const existingPeriod = periods.find((p) => p.month === month);
+  const filteredLimits = (existingPeriod?.limits ?? []).filter(
+    (l) => !(l.categoryId === categoryId && l.currency === currency),
+  );
+  const nextLimits =
+    limitAmount !== null && limitAmount > 0
+      ? [...filteredLimits, { categoryId, currency, limitAmount: roundCurrency(limitAmount) }]
+      : filteredLimits;
+
+  return existingPeriod
+    ? periods.map((p) => (p.month === month ? { ...p, limits: nextLimits } : p))
+    : nextLimits.length > 0
+      ? [...periods, { month, limits: nextLimits, createdAt: new Date().toISOString() }]
+      : [...periods];
+}
 
 function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -383,23 +426,112 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
     [commit],
   );
 
+  const createCategory = useCallback(
+    (input: ExpenseCategoryInput, limitCtx?: CategoryLimitContext): ExpenseCategory => {
+      const prev = stateRef.current;
+      const newCategory: ExpenseCategory = {
+        id: generateId(),
+        name: input.name.trim(),
+        icon: input.icon,
+        color: input.color,
+        note: input.note?.trim() || undefined,
+      };
+      const nextPeriods = limitCtx
+        ? upsertPeriodLimit(
+            prev.budget.periods,
+            limitCtx.month,
+            newCategory.id,
+            limitCtx.currency,
+            limitCtx.limitAmount,
+          )
+        : prev.budget.periods;
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          categories: [...prev.budget.categories, newCategory],
+          periods: nextPeriods,
+        },
+      });
+      return newCategory;
+    },
+    [commit],
+  );
+
+  const updateCategory = useCallback(
+    (
+      categoryId: string,
+      input: ExpenseCategoryInput,
+      limitCtx?: CategoryLimitContext,
+    ): void => {
+      const prev = stateRef.current;
+      const nextPeriods = limitCtx
+        ? upsertPeriodLimit(
+            prev.budget.periods,
+            limitCtx.month,
+            categoryId,
+            limitCtx.currency,
+            limitCtx.limitAmount,
+          )
+        : prev.budget.periods;
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          categories: prev.budget.categories.map((c) =>
+            c.id !== categoryId
+              ? c
+              : {
+                  ...c,
+                  name: input.name.trim(),
+                  icon: input.icon,
+                  color: input.color,
+                  note: input.note?.trim() || undefined,
+                },
+          ),
+          periods: nextPeriods,
+        },
+      });
+    },
+    [commit],
+  );
+
+  const removeCategory = useCallback(
+    (categoryId: string): { mode: 'deleted' | 'archived' } => {
+      const prev = stateRef.current;
+      const hasExpenses = prev.budget.expenses.some((e) => e.categoryId === categoryId);
+      const nextCategories = hasExpenses
+        ? prev.budget.categories.map((c) =>
+            c.id === categoryId ? { ...c, isArchived: true } : c,
+          )
+        : prev.budget.categories.filter((c) => c.id !== categoryId);
+      const nextPeriods = prev.budget.periods.map((p) => ({
+        ...p,
+        limits: p.limits.filter((l) => l.categoryId !== categoryId),
+      }));
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          categories: nextCategories,
+          periods: nextPeriods,
+        },
+      });
+      return { mode: hasExpenses ? 'archived' : 'deleted' };
+    },
+    [commit],
+  );
+
   const setCategoryLimit = useCallback(
     (month: YearMonth, categoryId: string, currency: Currency, limitAmount: number | null): void => {
       const prev = stateRef.current;
-      const existingPeriod = prev.budget.periods.find((p) => p.month === month);
-      const filteredLimits = (existingPeriod?.limits ?? []).filter(
-        (l) => !(l.categoryId === categoryId && l.currency === currency),
-      );
-      const nextLimits =
-        limitAmount !== null && limitAmount > 0
-          ? [...filteredLimits, { categoryId, currency, limitAmount: roundCurrency(limitAmount) }]
-          : filteredLimits;
-
-      const nextPeriods = existingPeriod
-        ? prev.budget.periods.map((p) => (p.month === month ? { ...p, limits: nextLimits } : p))
-        : [...prev.budget.periods, { month, limits: nextLimits, createdAt: new Date().toISOString() }];
-
-      commit({ ...prev, budget: { ...prev.budget, periods: nextPeriods } });
+      commit({
+        ...prev,
+        budget: {
+          ...prev.budget,
+          periods: upsertPeriodLimit(prev.budget.periods, month, categoryId, currency, limitAmount),
+        },
+      });
     },
     [commit],
   );
@@ -464,6 +596,9 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
     addExpense,
     updateExpense,
     deleteExpense,
+    createCategory,
+    updateCategory,
+    removeCategory,
     setCategoryLimit,
     cloneMonthFrom,
     exportBackup,

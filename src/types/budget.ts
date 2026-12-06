@@ -10,13 +10,38 @@ export type BudgetCategoryIcon =
   | 'heart'
   | 'graduation'
   | 'gamepad'
-  | 'shopping';
+  | 'shopping'
+  | 'briefcase'
+  | 'paw'
+  | 'plane'
+  | 'credit-card';
+
+export interface BudgetCategoryIconOption {
+  id: BudgetCategoryIcon;
+  label: string;
+}
+
+export const BUDGET_CATEGORY_ICONS: readonly BudgetCategoryIconOption[] = [
+  { id: 'home', label: 'Hogar' },
+  { id: 'utensils', label: 'Comida' },
+  { id: 'car', label: 'Transporte' },
+  { id: 'zap', label: 'Servicios' },
+  { id: 'graduation', label: 'Estudios' },
+  { id: 'heart', label: 'Salud' },
+  { id: 'gamepad', label: 'Ocio' },
+  { id: 'shopping', label: 'Compras' },
+  { id: 'briefcase', label: 'Trabajo' },
+  { id: 'paw', label: 'Mascota' },
+  { id: 'plane', label: 'Viajes' },
+  { id: 'credit-card', label: 'Deudas' },
+];
 
 export interface ExpenseCategory {
   id: string;
   name: string;
   icon: BudgetCategoryIcon;
   color: GoalColor;
+  note?: string;
   isArchived?: boolean;
 }
 
