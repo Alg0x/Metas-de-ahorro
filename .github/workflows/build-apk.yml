@@ -23,7 +23,7 @@ jobs:
           cache: npm
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -72,8 +72,27 @@ jobs:
           name: Mis-Metas-Android-APK
           path: Mis-Metas.apk
 
-      - name: Move 'latest' tag to this commit
+      - name: Read app metadata
+        id: meta
         run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$BUILD_DATE" >> "$GITHUB_OUTPUT"
+          {
+            echo "msg<<EOF"
+            echo "$COMMIT_MSG"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Refresh 'latest' tag and recreate Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes || true
           git tag -f latest
           git push -f origin latest
 
@@ -81,8 +100,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Mis Metas — Android APK
+          name: Mis Metas v${{ steps.meta.outputs.version }} (Build #${{ github.run_number }})
           body: |
-            Descarga directa de **Mis Metas** (`Mis-Metas.apk`), APK firmado con llave persistente: las próximas versiones se instalan encima sin perder tus datos.
+            Descarga directa de **Mis Metas v${{ steps.meta.outputs.version }}** (`Mis-Metas.apk`), APK firmado con llave persistente: las próximas versiones se instalan encima sin perder tus datos.
+
+            - **Build:** #${{ github.run_number }} (`${{ steps.meta.outputs.sha }}`)
+            - **Fecha:** ${{ steps.meta.outputs.date }}
+            - **Último cambio:** ${{ steps.meta.outputs.msg }}
           files: Mis-Metas.apk
           make_latest: true

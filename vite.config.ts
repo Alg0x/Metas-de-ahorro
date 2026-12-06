@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
-          name: 'Mis Metas — Ahorro Personal',
+          name: 'Mis Metas v2 — Presupuesto y Ahorro',
           short_name: 'Mis Metas',
           description: 'App local para llevar tu presupuesto mensual y tus metas de ahorro.',
           theme_color: '#0b1120',
