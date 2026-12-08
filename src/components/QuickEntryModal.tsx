@@ -42,7 +42,7 @@ interface QuickEntryModalProps {
   onAddGoalDeposit: (input: TransactionInput) => AddTransactionResult;
 }
 
-const INCOME_PRESETS = ['Quincena', 'Trabajo FIXZ', 'Bono / Extra', 'Venta'];
+const INCOME_PRESETS = ['Sueldo', 'Quincena', 'Freelance', 'Negocio', 'Bono / Extra', 'Venta'];
 
 /** Formats the raw keypad string with thousands separators while typing (keeps trailing '.'). */
 function formatRawAmount(raw: string): string {
@@ -367,7 +367,7 @@ export function QuickEntryModal({
                 onChange={(e) => setIncomeName(e.target.value)}
                 onFocus={() => setTextFocused(true)}
                 onBlur={() => setTextFocused(false)}
-                placeholder="Fuente del ingreso (ej. Quincena, FIXZ...)"
+                placeholder="Fuente del ingreso (ej. Sueldo, Quincena, Freelance...)"
                 maxLength={60}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />

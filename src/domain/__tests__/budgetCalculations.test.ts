@@ -39,7 +39,7 @@ describe('budgetCalculations', () => {
       {
         id: 'inc-2',
         periodMonth: '2026-12',
-        name: 'Trabajo FIXZ',
+        name: 'Freelance',
         amount: 100,
         currency: 'USD',
         date: '2026-12-16',

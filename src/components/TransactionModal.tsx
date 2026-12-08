@@ -21,7 +21,7 @@ interface TransactionModalProps {
   ) => { ok: true; newStatus: GoalStatus; txId: string } | { ok: false; error: string };
 }
 
-const NOTE_SUGGESTIONS = ['Quincena', 'Trabajo FIXZ', 'Extra', 'Emergencia'];
+const NOTE_SUGGESTIONS = ['Sueldo', 'Quincena', 'Extra', 'Emergencia'];
 
 export function TransactionModal({
   isOpen,
@@ -240,7 +240,7 @@ export function TransactionModal({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Ej. Quincena, trabajo FIXZ, pago extra..."
+              placeholder="Ej. Sueldo, quincena, ingreso extra..."
               maxLength={120}
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-500"
             />
