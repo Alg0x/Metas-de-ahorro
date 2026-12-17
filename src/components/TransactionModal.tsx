@@ -8,16 +8,23 @@ import {
   type GoalProgress,
 } from '../domain/calculations';
 import type { TransactionInput } from '../hooks/useSavingsStore';
-import type { GoalStatus, SavingsGoal, TransactionType } from '../types/savings';
+import type {
+  GoalStatus,
+  SavingsGoal,
+  SavingsTransaction,
+  TransactionType,
+} from '../types/savings';
 
 interface TransactionModalProps {
   isOpen: boolean;
   goal: SavingsGoal | null;
   progress: GoalProgress | null;
   initialType: TransactionType;
+  editingTx?: SavingsTransaction | null;
   onClose: () => void;
   onSubmit: (
     input: TransactionInput,
+    editingTxId?: string,
   ) => { ok: true; newStatus: GoalStatus; txId: string } | { ok: false; error: string };
 }
 
@@ -28,6 +35,7 @@ export function TransactionModal({
   goal,
   progress,
   initialType,
+  editingTx = null,
   onClose,
   onSubmit,
 }: TransactionModalProps) {
@@ -40,16 +48,26 @@ export function TransactionModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (editingTx) {
+      setType(editingTx.type);
+      setAmountRaw(String(editingTx.amount));
+      setNote(editingTx.note ?? '');
+      setDate(editingTx.date);
+      setLinkToBudget(Boolean(editingTx.budgetPeriodMonth));
+      setError(null);
+      return;
+    }
     setType(initialType);
     setAmountRaw('');
     setNote('');
     setDate(getTodayDateString());
     setLinkToBudget(initialType === 'deposit');
     setError(null);
-  }, [isOpen, initialType, goal?.id]);
+  }, [isOpen, initialType, goal?.id, editingTx]);
 
   if (!isOpen || !goal || !progress) return null;
 
+  const isEditing = editingTx !== null;
   const isDeposit = type === 'deposit';
   const quickAmounts = goal.currency === 'DOP' ? [500, 1000, 2500, 5000] : [10, 25, 50, 100];
 
@@ -62,14 +80,17 @@ export function TransactionModal({
     }
 
     const effectiveDate = date || getTodayDateString();
-    const result = onSubmit({
-      goalId: goal.id,
-      type,
-      amount: parsed.value,
-      note: note.trim() || undefined,
-      date: effectiveDate,
-      budgetPeriodMonth: linkToBudget ? deriveYearMonthFromDate(effectiveDate) : undefined,
-    });
+    const result = onSubmit(
+      {
+        goalId: goal.id,
+        type,
+        amount: parsed.value,
+        note: note.trim() || undefined,
+        date: effectiveDate,
+        budgetPeriodMonth: linkToBudget ? deriveYearMonthFromDate(effectiveDate) : undefined,
+      },
+      editingTx?.id,
+    );
 
     if (!result.ok) {
       setError(result.error);
@@ -97,7 +118,13 @@ export function TransactionModal({
               id="tx-modal-title"
               className="text-lg font-bold text-slate-900 dark:text-white"
             >
-              {isDeposit ? 'Abonar dinero' : 'Retirar dinero'}
+              {isEditing
+                ? isDeposit
+                  ? 'Editar abono'
+                  : 'Editar retiro'
+                : isDeposit
+                  ? 'Abonar dinero'
+                  : 'Retirar dinero'}
             </h2>
             <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
               {goal.name}
@@ -132,10 +159,10 @@ export function TransactionModal({
           </button>
           <button
             type="button"
-            disabled={progress.savedAmount <= 0}
+            disabled={!isEditing && progress.savedAmount <= 0}
             onClick={() => {
               setType('withdrawal');
-              setLinkToBudget(false);
+              if (!isEditing) setLinkToBudget(false);
               setError(null);
             }}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
@@ -312,7 +339,11 @@ export function TransactionModal({
                   : 'bg-rose-600 shadow-rose-600/20 hover:bg-rose-500'
               }`}
             >
-              {isDeposit ? 'Confirmar abono' : 'Confirmar retiro'}
+              {isEditing
+                ? 'Guardar cambios'
+                : isDeposit
+                  ? 'Confirmar abono'
+                  : 'Confirmar retiro'}
             </button>
           </div>
         </form>

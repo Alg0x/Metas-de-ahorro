@@ -66,6 +66,7 @@ export interface IncomeInput {
 
 export interface ExpenseInput {
   categoryId: string;
+  concept?: string;
   amount: number;
   currency: Currency;
   date: string;
@@ -277,6 +278,69 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
     [commit],
   );
 
+  const updateTransaction = useCallback(
+    (transactionId: string, input: TransactionInput): AddTransactionResult => {
+      const prev = stateRef.current;
+      const existingTx = prev.transactions.find((tx) => tx.id === transactionId);
+      if (!existingTx) {
+        return { ok: false, error: 'No se encontró el movimiento a editar.' };
+      }
+
+      const targetGoal = prev.goals.find((g) => g.id === input.goalId);
+      if (!targetGoal) {
+        return { ok: false, error: 'No se encontró la meta seleccionada.' };
+      }
+
+      const amount = roundCurrency(input.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return { ok: false, error: 'Ingresa un monto válido mayor que cero.' };
+      }
+
+      const updatedTx: SavingsTransaction = {
+        ...existingTx,
+        goalId: targetGoal.id,
+        type: input.type,
+        amount,
+        note: input.note?.trim() || undefined,
+        date: input.date,
+        budgetPeriodMonth: input.budgetPeriodMonth,
+      };
+
+      const nextTransactions = prev.transactions.map((tx) =>
+        tx.id === transactionId ? updatedTx : tx,
+      );
+
+      // Verify neither the original nor the target goal falls into negative balance.
+      const affectedGoalIds = new Set<string>([existingTx.goalId, targetGoal.id]);
+      for (const gid of affectedGoalIds) {
+        if (calculateGoalBalance(gid, nextTransactions) < 0) {
+          return {
+            ok: false,
+            error:
+              'Ese cambio dejaría la meta con saldo negativo. Ajusta primero los retiros posteriores.',
+          };
+        }
+      }
+
+      let nextStatus: GoalStatus = targetGoal.status;
+      const nextGoals = prev.goals.map((g) => {
+        if (!affectedGoalIds.has(g.id)) return g;
+        const balance = calculateGoalBalance(g.id, nextTransactions);
+        const derived = deriveGoalStatusAfterBalance(g.status, balance, g.targetAmount);
+        if (g.id === targetGoal.id) nextStatus = derived;
+        return derived === g.status ? g : { ...g, status: derived };
+      });
+
+      commit({
+        ...prev,
+        goals: nextGoals,
+        transactions: nextTransactions,
+      });
+      return { ok: true, newStatus: nextStatus, txId: transactionId };
+    },
+    [commit],
+  );
+
   const deleteTransaction = useCallback(
     (transactionId: string): SimpleResult => {
       const prev = stateRef.current;
@@ -372,6 +436,7 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
         id: generateId(),
         periodMonth: input.periodMonth ?? deriveYearMonthFromDate(input.date),
         categoryId: input.categoryId,
+        concept: input.concept?.trim() || undefined,
         amount: roundCurrency(input.amount),
         currency: input.currency,
         date: input.date,
@@ -398,6 +463,7 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
               : {
                   ...e,
                   categoryId: input.categoryId,
+                  concept: input.concept?.trim() || undefined,
                   amount: roundCurrency(input.amount),
                   currency: input.currency,
                   date: input.date,
@@ -589,6 +655,7 @@ export function useSavingsStore(customRepository?: SavingsRepository) {
     setGoalArchived,
     deleteGoal,
     addTransaction,
+    updateTransaction,
     deleteTransaction,
     addIncome,
     updateIncome,

@@ -285,7 +285,10 @@ export function buildClonedMonthEntries(
   const existingExpenseKeys = new Set(
     budget.expenses
       .filter((e) => e.periodMonth === toMonth && e.isFixed)
-      .map((e) => `${e.categoryId}|${e.currency}|${(e.note ?? '').toLowerCase()}`),
+      .map(
+        (e) =>
+          `${e.categoryId}|${e.currency}|${(e.concept ?? '').toLowerCase()}|${(e.note ?? '').toLowerCase()}`,
+      ),
   );
   const expenses: ExpenseEntry[] = budget.expenses
     .filter(
@@ -293,7 +296,7 @@ export function buildClonedMonthEntries(
         e.periodMonth === fromMonth &&
         e.isFixed &&
         !existingExpenseKeys.has(
-          `${e.categoryId}|${e.currency}|${(e.note ?? '').toLowerCase()}`,
+          `${e.categoryId}|${e.currency}|${(e.concept ?? '').toLowerCase()}|${(e.note ?? '').toLowerCase()}`,
         ),
     )
     .map((e) => ({
@@ -333,4 +336,124 @@ export function canCloneFromMonth(
 ): boolean {
   const cloned = buildClonedMonthEntries(fromMonth, toMonth, budget, () => 'probe');
   return cloned.incomes.length + cloned.expenses.length + cloned.addedLimits > 0;
+}
+
+export interface EnvelopeShareSlice {
+  category: ExpenseCategory;
+  spentAmount: number;
+  limitAmount: number | null;
+  shareOfExpensesPct: number;
+}
+
+export interface DashboardSnapshot {
+  summary: PeriodCurrencySummary;
+  prevSummary: PeriodCurrencySummary;
+  /** Percentage change in spending vs previous month (null when previous month had 0 spending). */
+  spentDeltaPct: number | null;
+  /** Every envelope with spending > 0 (including archived ones so sums always equal totalExpenses). */
+  expenseSlices: EnvelopeShareSlice[];
+  /** Daily safe spending margin when viewing the current month with positive availableAmount. */
+  dailyMargin: number | null;
+  remainingDaysInMonth: number | null;
+}
+
+/** Pure selector powering DashboardView: guarantees slice sum === totalExpenses and NaN-free percentages. */
+export function calculateDashboardSnapshot(
+  month: YearMonth,
+  currency: Currency,
+  budget: BudgetData,
+  goals: readonly SavingsGoal[],
+  transactions: readonly SavingsTransaction[],
+  now: Date = new Date(),
+): DashboardSnapshot {
+  const summary = calculatePeriodSummary(month, currency, budget, goals, transactions);
+  const prevMonth = shiftYearMonth(month, -1);
+  const prevSummary = calculatePeriodSummary(prevMonth, currency, budget, goals, transactions);
+
+  const spentDeltaPct =
+    prevSummary.totalExpenses > 0
+      ? Math.round(((summary.totalExpenses - prevSummary.totalExpenses) / prevSummary.totalExpenses) * 100)
+      : null;
+
+  const spentByCategory = new Map<string, number>();
+  for (const exp of budget.expenses) {
+    if (exp.periodMonth !== month || exp.currency !== currency) continue;
+    spentByCategory.set(
+      exp.categoryId,
+      roundCurrency((spentByCategory.get(exp.categoryId) ?? 0) + exp.amount),
+    );
+  }
+
+  const periodObj = budget.periods.find((p) => p.month === month);
+  const limitByCategory = new Map<string, number>();
+  for (const lim of periodObj?.limits ?? []) {
+    if (lim.currency === currency && lim.limitAmount > 0) {
+      limitByCategory.set(lim.categoryId, roundCurrency(lim.limitAmount));
+    }
+  }
+
+  const categoryById = new Map(budget.categories.map((c) => [c.id, c]));
+  const expenseSlices: EnvelopeShareSlice[] = [];
+  for (const [catId, spentAmount] of spentByCategory.entries()) {
+    if (spentAmount <= 0) continue;
+    const category: ExpenseCategory = categoryById.get(catId) ?? {
+      id: catId,
+      name: 'Archivado',
+      icon: 'shopping',
+      color: 'teal',
+      isArchived: true,
+    };
+    const shareOfExpensesPct =
+      summary.totalExpenses > 0
+        ? Math.round((spentAmount / summary.totalExpenses) * 1000) / 10
+        : 0;
+    expenseSlices.push({
+      category,
+      spentAmount,
+      limitAmount: limitByCategory.get(catId) ?? null,
+      shareOfExpensesPct,
+    });
+  }
+  expenseSlices.sort((a, b) => b.spentAmount - a.spentAmount);
+
+  let remainingDaysInMonth: number | null = null;
+  let dailyMargin: number | null = null;
+  if (month === getCurrentYearMonth(now)) {
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    remainingDaysInMonth = Math.max(1, daysInMonth - now.getDate() + 1);
+    if (summary.availableAmount > 0) {
+      dailyMargin = roundCurrency(summary.availableAmount / remainingDaysInMonth);
+    }
+  }
+
+  return {
+    summary,
+    prevSummary,
+    spentDeltaPct,
+    expenseSlices,
+    dailyMargin,
+    remainingDaysInMonth,
+  };
+}
+
+/** Returns up to `limit` unique recent concepts used inside a given expense envelope. */
+export function getRecentConceptsForCategory(
+  expenses: readonly ExpenseEntry[],
+  categoryId: string,
+  limit = 4,
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const sorted = [...expenses].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const exp of sorted) {
+    if (exp.categoryId !== categoryId) continue;
+    const raw = exp.concept?.trim();
+    if (!raw) continue;
+    const key = raw.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(raw);
+    if (result.length >= limit) break;
+  }
+  return result;
 }

@@ -39,6 +39,7 @@ interface BudgetViewProps {
   onChangeCurrency: (nextCurrency: Currency) => void;
   onOpenQuickEntry: (mode: QuickEntryMode, categoryId?: string) => void;
   onEditEntry: (kind: 'income' | 'expense', id: string) => void;
+  onEditGoalTx: (txId: string) => void;
   onCreateEnvelope: () => void;
   onEditEnvelope: (category: ExpenseCategory, currentLimit: number | null) => void;
   onCloneMonth: (fromMonth: YearMonth, toMonth: YearMonth) => void;
@@ -73,6 +74,7 @@ export function BudgetView({
   onChangeCurrency,
   onOpenQuickEntry,
   onEditEntry,
+  onEditGoalTx,
   onCreateEnvelope,
   onEditEnvelope,
   onCloneMonth,
@@ -128,12 +130,19 @@ export function BudgetView({
     for (const exp of budget.expenses) {
       if (exp.periodMonth !== month || exp.currency !== currency) continue;
       const catName = catMap.get(exp.categoryId) ?? 'Gasto';
+      const displayTitle = exp.concept || exp.note || catName;
+      const displaySubtitle =
+        exp.concept && exp.note
+          ? `${catName} · ${exp.note} · ${formatShortDate(exp.date)}`
+          : exp.concept || exp.note
+            ? `${catName} · ${formatShortDate(exp.date)}`
+            : formatShortDate(exp.date);
       list.push({
         key: `exp-${exp.id}`,
         id: exp.id,
         kind: 'expense',
-        title: exp.note || catName,
-        subtitle: exp.note ? `${catName} · ${formatShortDate(exp.date)}` : formatShortDate(exp.date),
+        title: displayTitle,
+        subtitle: displaySubtitle,
         amount: exp.amount,
         isInflow: false,
         date: exp.date,
@@ -447,11 +456,16 @@ export function BudgetView({
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800/90 dark:bg-slate-900/90 sm:p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-            Movimientos del mes
-          </h2>
-          <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              Movimientos del mes
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Toca cualquier fila o el lápiz para modificarlo.
+            </p>
+          </div>
+          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
             {recentFeed.length} {recentFeed.length === 1 ? 'registro' : 'registros'}
           </span>
         </div>
@@ -465,7 +479,10 @@ export function BudgetView({
           <ul className="mt-2.5 divide-y divide-slate-100 dark:divide-slate-800/80">
             {recentFeed.map((item) => {
               const confirming = confirmDeleteKey === item.key;
-              const canEdit = item.kind !== 'goal';
+              const triggerEdit = () => {
+                if (item.kind === 'goal') onEditGoalTx(item.id);
+                else onEditEntry(item.kind, item.id);
+              };
               const tone =
                 item.kind === 'goal'
                   ? item.isInflow
@@ -524,36 +541,36 @@ export function BudgetView({
 
               return (
                 <li key={item.key} className="py-2.5 first:pt-1 last:pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    {canEdit ? (
-                      <button
-                        type="button"
-                        onClick={() => onEditEntry(item.kind as 'income' | 'expense', item.id)}
-                        aria-label={`Editar ${item.title}`}
-                        className="flex min-w-0 flex-1 items-center gap-2.5"
-                      >
-                        {rowBody}
-                      </button>
-                    ) : (
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">{rowBody}</div>
-                    )}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <button
+                      type="button"
+                      onClick={triggerEdit}
+                      aria-label={`Editar ${item.title}`}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-0.5 text-left transition active:bg-slate-100 dark:active:bg-slate-800/70"
+                    >
+                      {rowBody}
+                    </button>
 
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <span className={`text-xs font-bold tabular-nums ${toneText}`}>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className={`mr-0.5 text-xs font-bold tabular-nums ${toneText}`}>
                         {item.isInflow ? '+' : '-'}
                         {formatMoney(item.amount, currency)}
                       </span>
 
-                      {canEdit && (
-                        <Pencil
-                          className="ml-1 h-3 w-3 text-slate-300 dark:text-slate-600"
-                          aria-hidden="true"
-                        />
-                      )}
+                      <button
+                        type="button"
+                        onClick={triggerEdit}
+                        title="Modificar movimiento"
+                        aria-label={`Modificar ${item.title}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition hover:bg-slate-200 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
 
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteKey(confirming ? null : item.key)}
+                        title="Borrar movimiento"
                         aria-label="Borrar movimiento"
                         className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-rose-500 dark:hover:bg-slate-800"
                       >

@@ -73,10 +73,13 @@ export interface ExpenseEntry {
   id: string;
   periodMonth: YearMonth;
   categoryId: string;
+  /** Short specific item/concept (e.g. "Snickers", "Uber clínica"). Optional for v2 backwards compat. */
+  concept?: string;
   amount: number;
   currency: Currency;
   date: string;
   isFixed?: boolean;
+  /** Optional extra description / reason why the expense was made. */
   note?: string;
   createdAt: string;
 }

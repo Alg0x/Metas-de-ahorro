@@ -67,6 +67,7 @@ export function buildBudgetCsv(
     kind: string;
     flow: string;
     categoryOrSource: string;
+    concept: string;
     currency: string;
     amount: string;
     isFixed: string;
@@ -83,6 +84,7 @@ export function buildBudgetCsv(
       kind: 'Ingreso',
       flow: 'Entrada',
       categoryOrSource: inc.name,
+      concept: '',
       currency: inc.currency,
       amount: inc.amount.toFixed(2),
       isFixed: inc.isFixed ? 'Sí' : 'No',
@@ -98,6 +100,7 @@ export function buildBudgetCsv(
       kind: 'Gasto',
       flow: 'Salida',
       categoryOrSource: categoryMap.get(exp.categoryId) ?? exp.categoryId,
+      concept: exp.concept ?? '',
       currency: exp.currency,
       amount: exp.amount.toFixed(2),
       isFixed: exp.isFixed ? 'Sí' : 'No',
@@ -116,6 +119,7 @@ export function buildBudgetCsv(
       kind: tx.type === 'deposit' ? 'Ahorro a Meta' : 'Retiro desde Meta',
       flow: tx.type === 'deposit' ? 'Salida' : 'Entrada',
       categoryOrSource: goal.name,
+      concept: '',
       currency: goal.currency,
       amount: tx.amount.toFixed(2),
       isFixed: 'No',
@@ -130,7 +134,7 @@ export function buildBudgetCsv(
   });
 
   const rows: string[] = [
-    'Fecha,Periodo,Tipo,Flujo,Concepto_Categoria,Moneda,Monto,Fijo,Nota',
+    'Fecha,Periodo,Tipo,Flujo,Sobre_o_Meta,Concepto,Moneda,Monto,Fijo,Nota',
   ];
   for (const item of items) {
     rows.push(
@@ -140,6 +144,7 @@ export function buildBudgetCsv(
         item.kind,
         item.flow,
         sanitizeCsvText(item.categoryOrSource),
+        sanitizeCsvText(item.concept),
         item.currency,
         item.amount,
         item.isFixed,

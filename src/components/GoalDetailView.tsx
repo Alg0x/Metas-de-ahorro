@@ -34,6 +34,7 @@ interface GoalDetailViewProps {
   onToggleArchive: () => void;
   onDeleteGoal: () => void;
   onQuickTransaction: (type: TransactionType) => void;
+  onEditTransaction: (tx: SavingsTransaction) => void;
   onDeleteTransaction: (txId: string) => void;
 }
 
@@ -46,6 +47,7 @@ export function GoalDetailView({
   onToggleArchive,
   onDeleteGoal,
   onQuickTransaction,
+  onEditTransaction,
   onDeleteTransaction,
 }: GoalDetailViewProps) {
   const [confirmDeleteGoal, setConfirmDeleteGoal] = useState(false);
@@ -350,9 +352,9 @@ export function GoalDetailView({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1">
                       <span
-                        className={`text-sm font-bold ${
+                        className={`mr-1 text-sm font-bold tabular-nums ${
                           isDeposit
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-rose-600 dark:text-rose-400'
@@ -364,12 +366,22 @@ export function GoalDetailView({
 
                       <button
                         type="button"
+                        onClick={() => onEditTransaction(tx)}
+                        title="Editar movimiento"
+                        aria-label="Editar movimiento"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition hover:bg-slate-200 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() =>
                           setPendingTxDeleteId(confirming ? null : tx.id)
                         }
                         title="Eliminar movimiento"
                         aria-label="Eliminar movimiento"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-rose-500 dark:hover:bg-slate-800"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-rose-500 dark:hover:bg-slate-800"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

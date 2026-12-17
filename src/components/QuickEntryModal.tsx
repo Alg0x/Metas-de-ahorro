@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Calendar, FileText, Repeat, Wallet, X } from 'lucide-react';
-import { deriveYearMonthFromDate } from '../domain/budgetCalculations';
+import {
+  deriveYearMonthFromDate,
+  getRecentConceptsForCategory,
+} from '../domain/budgetCalculations';
 import {
   formatMoney,
   getTodayDateString,
@@ -33,6 +36,7 @@ interface QuickEntryModalProps {
   defaultGoalId?: string;
   activePeriodMonth: YearMonth;
   categories: readonly ExpenseCategory[];
+  expenses: readonly ExpenseEntry[];
   goals: readonly SavingsGoal[];
   onClose: () => void;
   onAddExpense: (input: ExpenseInput) => void;
@@ -61,6 +65,7 @@ export function QuickEntryModal({
   defaultGoalId,
   activePeriodMonth,
   categories,
+  expenses,
   goals,
   onClose,
   onAddExpense,
@@ -84,7 +89,8 @@ export function QuickEntryModal({
   const [currency, setCurrency] = useState<Currency>(defaultCurrency);
   const [amountRaw, setAmountRaw] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [incomeName, setIncomeName] = useState('Quincena');
+  const [concept, setConcept] = useState('');
+  const [incomeName, setIncomeName] = useState('Sueldo');
   const [goalId, setGoalId] = useState('');
   const [isFixed, setIsFixed] = useState(false);
   const [linkToBudget, setLinkToBudget] = useState(true);
@@ -110,8 +116,10 @@ export function QuickEntryModal({
       setShowMetaInputs(true);
       if (editing.kind === 'expense') {
         setCategoryId(editing.entry.categoryId);
+        setConcept(editing.entry.concept ?? '');
       } else {
         setIncomeName(editing.entry.name);
+        setConcept('');
       }
       return;
     }
@@ -120,7 +128,8 @@ export function QuickEntryModal({
     setCurrency(defaultCurrency);
     setAmountRaw('');
     setCategoryId(defaultCategoryId ?? activeCategories[0]?.id ?? '');
-    setIncomeName('Quincena');
+    setConcept('');
+    setIncomeName('Sueldo');
     const matchingGoal = activeGoals.find((g) => g.currency === defaultCurrency);
     setGoalId(defaultGoalId ?? matchingGoal?.id ?? activeGoals[0]?.id ?? '');
     setIsFixed(false);
@@ -131,6 +140,11 @@ export function QuickEntryModal({
     setShowMetaInputs(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialMode, editing, defaultCurrency, defaultCategoryId, defaultGoalId, activePeriodMonth]);
+
+  const recentConcepts = useMemo(
+    () => (mode === 'expense' && categoryId ? getRecentConceptsForCategory(expenses, categoryId, 4) : []),
+    [mode, categoryId, expenses],
+  );
 
   if (!isOpen) return null;
 
@@ -163,6 +177,7 @@ export function QuickEntryModal({
       }
       const input: ExpenseInput = {
         categoryId,
+        concept: concept.trim() || undefined,
         amount: parsed.value,
         currency: effectiveCurrency,
         date,
@@ -319,26 +334,59 @@ export function QuickEntryModal({
                 No tienes sobres de gasto activos. Crea uno primero en <strong>Presupuesto → + Sobre</strong>.
               </p>
             ) : (
-              <div className="grid grid-cols-4 gap-1.5">
-                {selectableCategories.map((cat) => {
-                  const selected = cat.id === categoryId;
-                  const token = GOAL_COLOR_TOKENS[cat.color];
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategoryId(cat.id)}
-                      className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-semibold transition ${
-                        selected
-                          ? `border-emerald-500 ${token.iconBg} text-slate-900 dark:text-white`
-                          : 'border-slate-200 bg-slate-50/70 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'
-                      }`}
-                    >
-                      <BudgetCategoryIcon icon={cat.icon} className={`h-4 w-4 ${token.iconText}`} />
-                      <span className="w-full truncate text-center">{cat.name}</span>
-                    </button>
-                  );
-                })}
+              <div className="space-y-2">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {selectableCategories.map((cat) => {
+                    const selected = cat.id === categoryId;
+                    const token = GOAL_COLOR_TOKENS[cat.color];
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryId(cat.id)}
+                        className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-semibold transition ${
+                          selected
+                            ? `border-emerald-500 ${token.iconBg} text-slate-900 dark:text-white`
+                            : 'border-slate-200 bg-slate-50/70 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'
+                        }`}
+                      >
+                        <BudgetCategoryIcon icon={cat.icon} className={`h-4 w-4 ${token.iconText}`} />
+                        <span className="w-full truncate text-center">{cat.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    value={concept}
+                    onChange={(e) => setConcept(e.target.value)}
+                    onFocus={() => setTextFocused(true)}
+                    onBlur={() => setTextFocused(false)}
+                    placeholder="¿Qué fue en específico? Ej. Snickers, Uber, café... (opcional)"
+                    maxLength={50}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-500"
+                  />
+                  {recentConcepts.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {recentConcepts.map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => setConcept(item)}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                            concept.toLowerCase() === item.toLowerCase()
+                              ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300'
+                          }`}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )
           )}
@@ -434,7 +482,7 @@ export function QuickEntryModal({
               <Calendar className="h-3 w-3" />
               <span>{date}</span>
               <FileText className="ml-1 h-3 w-3" />
-              <span>{note ? 'Con nota' : '+ Nota'}</span>
+              <span>{note ? 'Con motivo' : '+ Motivo'}</span>
             </button>
           </div>
 
@@ -452,7 +500,11 @@ export function QuickEntryModal({
                 onChange={(e) => setNote(e.target.value)}
                 onFocus={() => setTextFocused(true)}
                 onBlur={() => setTextFocused(false)}
-                placeholder="Nota opcional..."
+                placeholder={
+                  mode === 'expense'
+                    ? '¿Por qué lo compraste? / Descripción (opcional)'
+                    : 'Nota opcional...'
+                }
                 maxLength={100}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />

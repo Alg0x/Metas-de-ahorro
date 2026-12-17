@@ -11,11 +11,13 @@ import { BackupModal } from './components/BackupModal';
 import { BottomNav, type MainSection } from './components/BottomNav';
 import { BudgetView } from './components/BudgetView';
 import { DashboardSummary } from './components/DashboardSummary';
+import { DashboardView } from './components/DashboardView';
 import { EnvelopeFormModal } from './components/EnvelopeFormModal';
 import { GoalCard } from './components/GoalCard';
 import { GoalDetailView } from './components/GoalDetailView';
 import { GoalFormModal } from './components/GoalFormModal';
 import { Header } from './components/Header';
+import { NavigationDrawer } from './components/NavigationDrawer';
 import {
   QuickEntryModal,
   type EditingEntry,
@@ -26,7 +28,13 @@ import { useBackHandler } from './hooks/useBackHandler';
 import { useSavingsStore, type ExpenseCategoryInput, type GoalInput } from './hooks/useSavingsStore';
 import { useTheme } from './hooks/useTheme';
 import type { ExpenseCategory, YearMonth } from './types/budget';
-import type { Currency, GoalStatus, SavingsGoal, TransactionType } from './types/savings';
+import type {
+  Currency,
+  GoalStatus,
+  SavingsGoal,
+  SavingsTransaction,
+  TransactionType,
+} from './types/savings';
 import { exportTextFile, type ExportResult } from './utils/fileExport';
 
 export function App() {
@@ -42,6 +50,7 @@ export function App() {
     setGoalArchived,
     deleteGoal,
     addTransaction,
+    updateTransaction,
     deleteTransaction,
     addIncome,
     updateIncome,
@@ -58,7 +67,8 @@ export function App() {
     importData,
   } = useSavingsStore();
 
-  const [mainSection, setMainSection] = useState<MainSection>('budget');
+  const [mainSection, setMainSection] = useState<MainSection>('dashboard');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [budgetMonth, setBudgetMonth] = useState<YearMonth>(getCurrentYearMonth);
   const [budgetCurrency, setBudgetCurrency] = useState<Currency>('DOP');
 
@@ -71,7 +81,8 @@ export function App() {
     isOpen: boolean;
     goalId: string | null;
     type: TransactionType;
-  }>({ isOpen: false, goalId: null, type: 'deposit' });
+    editingTx: SavingsTransaction | null;
+  }>({ isOpen: false, goalId: null, type: 'deposit', editingTx: null });
 
   const [quickModalState, setQuickModalState] = useState<{
     isOpen: boolean;
@@ -125,7 +136,7 @@ export function App() {
       return true;
     }
     if (txModalState.isOpen) {
-      setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null }));
+      setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null, editingTx: null }));
       return true;
     }
     if (isGoalModalOpen) {
@@ -133,12 +144,16 @@ export function App() {
       setEditingGoal(null);
       return true;
     }
+    if (isDrawerOpen) {
+      setIsDrawerOpen(false);
+      return true;
+    }
     if (selectedGoalId) {
       setSelectedGoalId(null);
       return true;
     }
-    if (mainSection === 'goals') {
-      setMainSection('budget');
+    if (mainSection !== 'dashboard') {
+      setMainSection('dashboard');
       return true;
     }
     return false;
@@ -235,7 +250,17 @@ export function App() {
   };
 
   const handleOpenTransaction = (goalId: string, type: TransactionType) => {
-    setTxModalState({ isOpen: true, goalId, type });
+    setTxModalState({ isOpen: true, goalId, type, editingTx: null });
+  };
+
+  const handleEditGoalTransaction = (tx: SavingsTransaction) => {
+    setTxModalState({ isOpen: true, goalId: tx.goalId, type: tx.type, editingTx: tx });
+  };
+
+  const handleEditGoalTxById = (txId: string) => {
+    const tx = transactions.find((t) => t.id === txId);
+    if (!tx) return;
+    handleEditGoalTransaction(tx);
   };
 
   const handleDeleteTransaction = (txId: string) => {
@@ -304,8 +329,42 @@ export function App() {
     <div className="min-h-dvh bg-slate-50 text-slate-900 dark:bg-[#0b1120] dark:text-slate-100">
       <Header
         theme={theme}
+        activeSection={mainSection}
+        isDrawerOpen={isDrawerOpen}
+        onOpenDrawer={() => setIsDrawerOpen(true)}
         onToggleTheme={toggleTheme}
         onOpenBackup={() => setIsBackupModalOpen(true)}
+      />
+
+      <NavigationDrawer
+        isOpen={isDrawerOpen}
+        activeSection={mainSection}
+        activeGoalsCount={totals.counts.active}
+        theme={theme}
+        onClose={() => setIsDrawerOpen(false)}
+        onSelectSection={(sec) => {
+          setSelectedGoalId(null);
+          setMainSection(sec);
+        }}
+        onQuickAdd={() => {
+          setEditingEntry(null);
+          setQuickModalState({
+            isOpen: true,
+            mode: mainSection === 'goals' ? 'goal' : 'expense',
+          });
+        }}
+        onCreateEnvelope={() => {
+          setSelectedGoalId(null);
+          setMainSection('budget');
+          setEnvelopeModalState({ isOpen: true, category: null, currentLimit: null });
+        }}
+        onCreateGoal={() => {
+          setSelectedGoalId(null);
+          setMainSection('goals');
+          openCreateGoal();
+        }}
+        onOpenBackup={() => setIsBackupModalOpen(true)}
+        onToggleTheme={toggleTheme}
       />
 
       <main className="mx-auto max-w-2xl px-3.5 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3.5 sm:px-5">
@@ -327,7 +386,24 @@ export function App() {
               setToast('Meta eliminada');
             }}
             onQuickTransaction={(type) => handleOpenTransaction(selectedGoal.id, type)}
+            onEditTransaction={handleEditGoalTransaction}
             onDeleteTransaction={handleDeleteTransaction}
+          />
+        ) : mainSection === 'dashboard' ? (
+          <DashboardView
+            month={budgetMonth}
+            currency={budgetCurrency}
+            budget={budget}
+            goals={goals}
+            transactions={transactions}
+            onChangeMonth={setBudgetMonth}
+            onChangeCurrency={setBudgetCurrency}
+            onOpenQuickEntry={(mode, categoryId) => {
+              setEditingEntry(null);
+              setQuickModalState({ isOpen: true, mode, categoryId });
+            }}
+            onGoToBudget={() => setMainSection('budget')}
+            onGoToGoals={() => setMainSection('goals')}
           />
         ) : mainSection === 'budget' ? (
           <BudgetView
@@ -343,6 +419,7 @@ export function App() {
               setQuickModalState({ isOpen: true, mode, categoryId });
             }}
             onEditEntry={handleEditEntry}
+            onEditGoalTx={handleEditGoalTxById}
             onCreateEnvelope={() =>
               setEnvelopeModalState({ isOpen: true, category: null, currentLimit: null })
             }
@@ -500,6 +577,7 @@ export function App() {
         defaultGoalId={quickModalState.goalId}
         activePeriodMonth={budgetMonth}
         categories={budget.categories}
+        expenses={budget.expenses}
         goals={goals}
         onClose={closeQuickModal}
         onAddExpense={(input) => {
@@ -570,11 +648,16 @@ export function App() {
         goal={txModalGoal}
         progress={txModalGoal ? progressByGoalId.get(txModalGoal.id) ?? null : null}
         initialType={txModalState.type}
-        onClose={() => setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null }))}
-        onSubmit={(input) => {
-          const res = addTransaction(input);
+        editingTx={txModalState.editingTx}
+        onClose={() =>
+          setTxModalState((prev) => ({ ...prev, isOpen: false, goalId: null, editingTx: null }))
+        }
+        onSubmit={(input, editingTxId) => {
+          const res = editingTxId ? updateTransaction(editingTxId, input) : addTransaction(input);
           if (res.ok) {
-            if (res.newStatus === 'completed' && input.type === 'deposit') {
+            if (editingTxId) {
+              setToast('Movimiento actualizado');
+            } else if (res.newStatus === 'completed' && input.type === 'deposit') {
               setToast('¡Meta completada!');
             } else {
               setToast(input.type === 'deposit' ? 'Abono registrado' : 'Retiro registrado');

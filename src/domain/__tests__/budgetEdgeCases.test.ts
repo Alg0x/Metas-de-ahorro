@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildClonedMonthEntries,
+  calculateDashboardSnapshot,
   calculatePeriodSummary,
   canCloneFromMonth,
+  getRecentConceptsForCategory,
 } from '../budgetCalculations';
 import { buildBudgetCsv, sanitizeCsvText } from '../exportCsv';
 import { createEmptyBudgetData } from '../../types/budget';
@@ -164,5 +166,99 @@ describe('CSV safety', () => {
     expect(csv).toContain('Retiro desde Meta,Entrada,Emergencia');
     expect(csv).not.toContain('Meta eliminada');
     expect(csv.split('\n')).toHaveLength(2);
+  });
+
+  it('exports and sanitizes specific expense concept alongside envelope and note', () => {
+    const budget = createEmptyBudgetData();
+    budget.expenses.push({
+      id: 'e-snickers',
+      periodMonth: '2026-12',
+      categoryId: 'alimentacion',
+      concept: '=Snickers',
+      amount: 50,
+      currency: 'DOP',
+      date: '2026-12-17',
+      note: 'Antojo en la tarde',
+      createdAt: '2026-12-17T15:00:00.000Z',
+    });
+    const csv = buildBudgetCsv(budget, [], []);
+    expect(csv).toContain("Comida,'=Snickers,DOP,50.00,No,Antojo en la tarde");
+  });
+});
+
+describe('dashboard snapshot & recent concepts', () => {
+  it('includes archived categories with spending so slices always sum to totalExpenses', () => {
+    const budget = createEmptyBudgetData();
+    budget.categories = budget.categories.map((c) =>
+      c.id === 'ocio' ? { ...c, isArchived: true } : c,
+    );
+    budget.expenses.push(
+      {
+        id: 'e1',
+        periodMonth: '2026-12',
+        categoryId: 'alimentacion',
+        concept: 'Snickers',
+        amount: 50,
+        currency: 'DOP',
+        date: '2026-12-17',
+        createdAt: '2026-12-17T10:00:00.000Z',
+      },
+      {
+        id: 'e2',
+        periodMonth: '2026-12',
+        categoryId: 'ocio',
+        concept: 'Cine',
+        amount: 450,
+        currency: 'DOP',
+        date: '2026-12-17',
+        createdAt: '2026-12-17T12:00:00.000Z',
+      },
+    );
+
+    const snap = calculateDashboardSnapshot('2026-12', 'DOP', budget, [], []);
+    const slicesSum = snap.expenseSlices.reduce((acc, s) => acc + s.spentAmount, 0);
+    expect(slicesSum).toBe(snap.summary.totalExpenses);
+    expect(snap.expenseSlices.some((s) => s.category.id === 'ocio')).toBe(true);
+  });
+
+  it('deduplicates recent concepts case-insensitively newest first', () => {
+    const budget = createEmptyBudgetData();
+    budget.expenses.push(
+      {
+        id: '1',
+        periodMonth: '2026-12',
+        categoryId: 'alimentacion',
+        concept: 'Snickers',
+        amount: 50,
+        currency: 'DOP',
+        date: '2026-12-15',
+        createdAt: '2026-12-15T10:00:00.000Z',
+      },
+      {
+        id: '2',
+        periodMonth: '2026-12',
+        categoryId: 'alimentacion',
+        concept: 'Café',
+        amount: 120,
+        currency: 'DOP',
+        date: '2026-12-16',
+        createdAt: '2026-12-16T10:00:00.000Z',
+      },
+      {
+        id: '3',
+        periodMonth: '2026-12',
+        categoryId: 'alimentacion',
+        concept: 'snickers',
+        amount: 50,
+        currency: 'DOP',
+        date: '2026-12-17',
+        createdAt: '2026-12-17T10:00:00.000Z',
+      },
+    );
+
+    expect(getRecentConceptsForCategory(budget.expenses, 'alimentacion')).toEqual([
+      'snickers',
+      'Café',
+    ]);
   });
 });

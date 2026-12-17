@@ -125,6 +125,7 @@ function isValidIncomeSource(value: unknown): value is IncomeSource {
   if (!VALID_CURRENCIES.has(value.currency as Currency)) return false;
   if (!isDateString(value.date) || !isNonEmptyString(value.createdAt)) return false;
   if (value.isFixed !== undefined && typeof value.isFixed !== 'boolean') return false;
+  if (value.concept !== undefined && typeof value.concept !== 'string') return false;
   if (value.note !== undefined && typeof value.note !== 'string') return false;
   return true;
 }
@@ -140,6 +141,7 @@ function isValidExpenseEntry(value: unknown, categoryIds: Set<string>): value is
   if (!VALID_CURRENCIES.has(value.currency as Currency)) return false;
   if (!isDateString(value.date) || !isNonEmptyString(value.createdAt)) return false;
   if (value.isFixed !== undefined && typeof value.isFixed !== 'boolean') return false;
+  if (value.concept !== undefined && typeof value.concept !== 'string') return false;
   if (value.note !== undefined && typeof value.note !== 'string') return false;
   return true;
 }
